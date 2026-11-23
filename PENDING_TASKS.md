@@ -55,6 +55,10 @@ Documentacion del proyecto en `README.md`. Aca se registra lo implementado y lo 
       `POST /api/lessons/{id}/speech/{evaluate,question}`, estado de la
       conversacion solo en el navegador (como el tutor), sin tablas nuevas.
 - [x] `bin/test_speech.php`: valida el pipeline de voz por CLI (Windows/Ubuntu).
+- [x] `bin/make-self-signed.sh`: certificado autofirmado (SAN con las IPs
+      detectadas, 397 dias, serverAuth) + vhost HTTPS de Apache con rollback,
+      ufw y guia de confianza por dispositivo. Para generar solo el
+      certificado usar `--no-vhost`; en Windows no hace falta nada: localhost.
 - [x] Configurable `whisper.speech_model` (modelo Whisper para voz) y campo en
       `/settings`; TTS del navegador para leer las preguntas.
 - [x] `public/.htaccess` + seccion Apache/HTTPS en el README (el microfono
