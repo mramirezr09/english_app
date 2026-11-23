@@ -95,6 +95,7 @@ bin/migrate_levels.php        # Prefija con el nivel las filas antiguas planas
 bin/migrate_exams.php         # Crea las tablas de examenes en bases existentes
 bin/doctor.php                # Diagnostico del entorno (PHP, binarios, .env, BD)
 bin/test_speech.php           # Verifica la transcripcion de voz (Whisper + ffmpeg) sin navegador
+bin/make-self-signed.sh       # Ubuntu: certificado autofirmado + vhost HTTPS para el microfono
 bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 ```
 
@@ -291,23 +292,28 @@ Los tres scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
 ### Apache + HTTPS (practica oral)
 
 El navegador solo habilita el microfono en **contexto seguro** (`localhost` o
-HTTPS). Para practicar oral desde el celular u otra maquina de la red, sirve la
-app por HTTPS con Apache y PHP-FPM (esto ademas evita el bloqueo de `php -S`,
-que es de un solo proceso y congela el sitio mientras evalua un audio):
+HTTPS). Para practicar oral desde el celular u otra maquina de la red, una sola
+orden deja el certificado autofirmado y el vhost Apache listos en el servidor:
 
 ```bash
-sudo apt install php8.2-fpm
-sudo a2enmod ssl rewrite proxy_fcgi headers
-sudo a2enconf php8.2-fpm
-
-# Certificado propio para uso en red local (aceptalo una vez en el navegador):
-sudo openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
-  -keyout /etc/apache2/ssl/english_app.key \
-  -out /etc/apache2/ssl/english_app.crt \
-  -subj "/CN=tu-host-o-ip" -addext "subjectAltName=IP:192.168.1.50,DNS:english.local"
+sudo bash bin/make-self-signed.sh            # interactivo
+sudo bash bin/make-self-signed.sh --yes      # sin preguntas
+sudo bash bin/make-self-signed.sh --force    # renovar el certificado
 ```
 
+El script detecta las IPs de la maquina y las mete en el `subjectAltName`
+(requisito actual de los navegadores), usa 397 dias de validez (Chrome/Edge
+rechazan certificados importados a mano mas largos), habilita
+`ssl rewrite headers proxy proxy_http proxy_fcgi`, elige PHP-FPM si existe o
+proxy al `php -S` de `127.0.0.1:8082` si no, hace rollback si
+`apache2ctl configtest` falla e imprime como confiar el `.crt` en
+Windows/Android/iOS. En Windows (desarrollo) no hace falta nada:
+`http://localhost:8082` ya es contexto seguro.
+
+Lo que genera, para referencia:
+
 ```apache
+# /etc/apache2/sites-available/english-ssl.conf
 <VirtualHost *:443>
     ServerName english.local
     DocumentRoot /var/www/english_app/public
@@ -317,7 +323,9 @@ sudo openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
         Require all granted
     </Directory>
 
-    SetHandler "proxy:unix:/run/php/php8.2-fpm.sock|fcgi://localhost"
+    <FilesMatch \.php$>
+        SetHandler "proxy:unix:/run/php/php8.2-fpm.sock|fcgi://127.0.0.1"
+    </FilesMatch>
 
     SSLEngine on
     SSLCertificateFile    /etc/apache2/ssl/english_app.crt
@@ -330,7 +338,9 @@ sudo openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
 
 El `AllowOverride All` activa `public/.htaccess` (front controller a
 `index.php`). Con dominio real, `sudo certbot --apache` evita el certificado
-propio. Verifica el pipeline de voz en el servidor sin navegador:
+propio. Si el proyecto vive bajo `/home/...`, verifica que `www-data` pueda
+recorrer la ruta (`sudo namei -l <docroot>`); lo ideal es `/var/www/english_app`.
+Verifica el pipeline de voz en el servidor sin navegador:
 
 ```bash
 php bin/test_speech.php            # usa storage/tmp/lesson_audio.wav
