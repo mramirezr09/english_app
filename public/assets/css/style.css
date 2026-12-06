@@ -278,27 +278,26 @@ textarea.form-control { resize: vertical; min-height: 70px; }
     .exercise input[type="text"] { max-width: none; }
 }
 
-/* Video de leccion: en tablet/computadora se limita la altura para que
-   no se vea enorme ni obligue a scrollear. El movil (<768px) conserva el
-   comportamiento actual de ancho completo. */
+/* Video de leccion (suelen ser verticales 9:16): en tablet/computadora se
+   limita la altura y el marco negro se ajusta al video para evitar las barras
+   laterales gigantes. El movil (<768px) conserva el comportamiento actual. */
 @media (min-width: 768px) {
     .video-container {
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        width: fit-content;   /* el marco abraza el video, sin barras negras */
+        max-width: 100%;
         margin-inline: auto;
-        max-width: 720px;
     }
     .video-container video {
+        display: block;
         width: auto;
         height: auto;
         max-width: 100%;
-        max-height: 55vh;   /* tablet */
+        max-height: 62vh;   /* tablet */
     }
 }
 @media (min-width: 1024px) {   /* laptops: 1024, 1280, 1366 */
-    .video-container video { max-height: 60vh; }
+    .video-container video { max-height: 68vh; }
 }
 @media (min-width: 1440px) {   /* desktop: 1440, 1920, 2560 */
-    .video-container video { max-height: 65vh; }
+    .video-container video { max-height: 74vh; }
 }
