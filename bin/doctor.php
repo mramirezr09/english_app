@@ -18,6 +18,7 @@ use App\Core\Env;
 use App\Core\Model;
 use App\Services\AiConfig;
 use App\Services\Ffmpeg;
+use App\Services\Ollama;
 use App\Services\OpenCode;
 use App\Services\Whisper;
 
@@ -86,6 +87,20 @@ $check(
     $whisper['openai']['model_file'] . ((bool) $whisper['openai']['model_exists'] ? '' : ' (se descargara al usar)')
 );
 
+$ollama = Ollama::diagnostics(true);
+$check(
+    'Ollama',
+    (bool) $ollama['ok'],
+    $ollama['url'] . ($ollama['ok']
+        ? ' / ' . ($ollama['version'] ?? 'version desconocida')
+        : ' / ' . ($ollama['error'] ?? 'sin conexion') . ' (el chat usara solo FTS5)')
+);
+$check(
+    'modelo embeddings',
+    (bool) $ollama['installed'],
+    $ollama['model'] . ((bool) $ollama['installed'] ? '' : ' / falta: ollama pull ' . $ollama['model'])
+);
+
 $check('storage/tmp', is_writable(Config::tmpDir()), Config::tmpDir() . (is_writable(Config::tmpDir()) ? ' escribible' : ' NO escribible'), true);
 $check('storage/runtime', is_writable(Config::runtimeDir()), Config::runtimeDir() . (is_writable(Config::runtimeDir()) ? ' escribible' : ' NO escribible'), true);
 $check('storage/models', is_dir(Whisper::modelsDir()) || is_writable(dirname(Whisper::modelsDir())), Whisper::modelsDir());
@@ -93,7 +108,17 @@ $check('storage/models', is_dir(Whisper::modelsDir()) || is_writable(dirname(Whi
 $videoDir = AiConfig::videoDir();
 $check('paths.video_dir', $videoDir !== '' && is_dir($videoDir), $videoDir !== '' ? $videoDir : 'no configurado');
 
-$dbInfo = ['path' => Config::dbPath(), 'integrity' => 'no disponible', 'lessons' => 0, 'transcribed' => 0, 'questions' => 0, 'attempts' => 0, 'schema_version' => 0];
+$dbInfo = [
+    'path' => Config::dbPath(),
+    'integrity' => 'no disponible',
+    'lessons' => 0,
+    'transcribed' => 0,
+    'questions' => 0,
+    'attempts' => 0,
+    'chunks' => 0,
+    'embedded_chunks' => 0,
+    'schema_version' => 0,
+];
 try {
     $db = Model::connection();
     $dbInfo['integrity'] = (string) $db->query('PRAGMA integrity_check')->fetchColumn();
@@ -102,6 +127,16 @@ try {
     $dbInfo['transcribed'] = (int) $db->query("SELECT COUNT(*) FROM lessons WHERE COALESCE(transcription, '') <> ''")->fetchColumn();
     $dbInfo['questions'] = (int) $db->query('SELECT COUNT(*) FROM exam_questions')->fetchColumn();
     $dbInfo['attempts'] = (int) $db->query('SELECT COUNT(*) FROM exam_attempts')->fetchColumn();
+    try {
+        $chunks = $db->query(
+            'SELECT COUNT(*) AS c, SUM(CASE WHEN embedding IS NOT NULL THEN 1 ELSE 0 END) AS e
+             FROM lesson_chunks'
+        )->fetch();
+        $dbInfo['chunks'] = (int) ($chunks['c'] ?? 0);
+        $dbInfo['embedded_chunks'] = (int) ($chunks['e'] ?? 0);
+    } catch (\Throwable $e) {
+        // Esquema de chat pendiente: ejecuta php bin/migrate_chat.php.
+    }
     $check('base de datos', $dbInfo['integrity'] === 'ok', $dbInfo['path'] . ' / integrity=' . $dbInfo['integrity'], true);
 } catch (\Throwable $e) {
     $check('base de datos', false, $dbInfo['path'] . ': ' . $e->getMessage(), true);
@@ -128,6 +163,7 @@ if ($asJson) {
         'ok'       => $exitCode === 0,
         'checks'   => $checks,
         'ai'       => $ai,
+        'ollama'   => $ollama,
         'db'       => $dbInfo,
         'env'      => ['path' => $envPath, 'model' => $model],
         'video_dir' => $videoDir,
@@ -143,7 +179,8 @@ foreach ($checks as $item) {
 }
 echo str_repeat('-', 60) . PHP_EOL;
 echo 'Lecciones: ' . $dbInfo['lessons'] . ' / transcritas: ' . $dbInfo['transcribed']
-    . ' / preguntas: ' . $dbInfo['questions'] . ' / intentos: ' . $dbInfo['attempts'] . PHP_EOL;
+    . ' / preguntas: ' . $dbInfo['questions'] . ' / intentos: ' . $dbInfo['attempts']
+    . ' / fragmentos: ' . $dbInfo['chunks'] . ' (' . $dbInfo['embedded_chunks'] . ' con embeddings)' . PHP_EOL;
 
 if ($exitCode !== 0) {
     echo PHP_EOL . 'Corrige los FAIL antes de procesar videos o generar examenes.' . PHP_EOL;
