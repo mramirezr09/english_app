@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Controllers\ExamController;
+use App\Controllers\ChatController;
 use App\Controllers\HomeController;
 use App\Controllers\LessonController;
 use App\Controllers\SettingsController;
@@ -24,6 +25,10 @@ return static function (Router $router): void {
     $router->get('/lessons/{id}/reset', [LessonController::class, 'reset']);
     $router->post('/api/lessons/{id}/complete', [LessonController::class, 'complete']);
     $router->post('/api/tutor', [TutorController::class, 'message']);
+
+    $router->get('/chat', [ChatController::class, 'index']);
+    $router->post('/api/chat', [ChatController::class, 'message']);
+    $router->post('/api/chat/session', [ChatController::class, 'newSession']);
     $router->post('/api/lessons/{id}/speech/evaluate', [SpeechController::class, 'evaluate']);
     $router->post('/api/lessons/{id}/speech/question', [SpeechController::class, 'question']);
 
@@ -38,6 +43,8 @@ return static function (Router $router): void {
     $router->get('/sync/process', [SyncController::class, 'processAll']);
     $router->get('/sync/process/{file}', [SyncController::class, 'processOne']);
     $router->get('/sync/re-enrich/{id}', [SyncController::class, 'reEnrich']);
+    $router->get('/sync/index', [SyncController::class, 'indexLessons']);
+    $router->get('/sync/retitle', [SyncController::class, 'retitleLessons']);
     $router->get('/sync/live', [SyncController::class, 'live']);
 
     $router->get('/settings', [SettingsController::class, 'index']);
@@ -45,5 +52,6 @@ return static function (Router $router): void {
     $router->get('/settings/models', [SettingsController::class, 'models']);
     $router->get('/settings/test-ai', [SettingsController::class, 'testAi']);
     $router->get('/settings/test-whisper', [SettingsController::class, 'testWhisper']);
+    $router->get('/settings/test-ollama', [SettingsController::class, 'testOllama']);
     $router->get('/settings/doctor', [SettingsController::class, 'doctor']);
 };
