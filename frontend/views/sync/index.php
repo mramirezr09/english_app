@@ -6,6 +6,8 @@
 /** @var string|null $status */
 /** @var array $logs */
 /** @var array $prerequisites */
+/** @var array $chunkStats */
+/** @var array $ollama */
 ?>
 <h1>&#9881;&#65039; Panel de Sincronizacion</h1>
 <div class="content-section" style="text-align: center;">
@@ -47,10 +49,26 @@
     </label>
     <div class="actions">
         <button class="btn" style="background:#2ecc71" onclick="go('process')">Procesar Videos Pendientes</button>
+        <a href="/sync/index" class="btn" style="background:#16a085" onclick="return confirm('Indexar todas las lecciones con contenido para el chat?')">Indexar para el Chat</a>
+        <a href="/sync/retitle" class="btn" style="background:#8e44ad" onclick="return confirm('Generar titulos tematicos con IA para las lecciones?')">Generar Titulos</a>
         <a href="/sync" class="btn">Buscar Videos Nuevos</a>
+        <a href="/chat" class="btn" style="background:#2980b9">Profesor IA</a>
         <a href="/" class="btn">Volver al Indice</a>
         <a href="/settings" class="btn" style="background:#8e44ad">Ajustes</a>
     </div>
+    <p style="margin-top:12px; color:#666; font-size:0.9em;">
+        Chat: <strong><?php echo (int) $chunkStats['chunks']; ?></strong> fragmentos de
+        <strong><?php echo (int) $chunkStats['lessons']; ?></strong> lecciones
+        (<?php echo (int) $chunkStats['embedded']; ?> con embeddings) &middot;
+        Ollama <?php echo $ollama['ok'] ? '&#9989;' : '&#10060;'; ?>
+        <?php if ($ollama['ok']): ?>
+            (<?php echo htmlspecialchars((string) ($ollama['version'] ?? '?')); ?>,
+            modelo <?php echo ((bool) $ollama['installed']) ? '&#9989;' : '&#9888;'; ?>
+            <code><?php echo htmlspecialchars((string) $ollama['model']); ?></code>)
+        <?php else: ?>
+            (solo busqueda por palabras clave)
+        <?php endif; ?>
+    </p>
 </div>
 <div class="content-section">
     <h2 style="margin-bottom:20px;">Lista de Archivos</h2>
