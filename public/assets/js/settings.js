@@ -54,6 +54,10 @@ function testWhisper() {
     call('/settings/test-whisper?model=' + encodeURIComponent(value));
 }
 
+function testOllama() {
+    call('/settings/test-ollama');
+}
+
 function runDoctor() {
     call('/settings/doctor');
 }
