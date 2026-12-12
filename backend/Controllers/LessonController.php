@@ -8,6 +8,7 @@ use App\Core\Controller;
 use App\Core\Request;
 use App\Core\Response;
 use App\Models\Lesson;
+use App\Models\LessonChunk;
 use App\Services\Markdown;
 
 final class LessonController extends Controller
@@ -50,6 +51,7 @@ final class LessonController extends Controller
     public function reset(array $params): void
     {
         (new Lesson())->reset($params['id']);
+        (new LessonChunk())->deleteForLesson((int) $params['id']);
         $this->redirect('/sync?status=reset');
     }
 }
