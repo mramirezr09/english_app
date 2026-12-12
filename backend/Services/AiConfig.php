@@ -29,6 +29,12 @@ final class AiConfig
                 'archive_sessions' => true,
                 'service_port'     => 28994,
             ],
+            'ollama' => [
+                'url'         => 'http://127.0.0.1:11434',
+                'embed_model' => 'qwen3-embedding:0.6b',
+                'timeout'     => 120,
+                'min_cosine'  => 0.48,
+            ],
             'whisper' => [
                 'engine'        => 'auto',
                 'model'         => 'base',
