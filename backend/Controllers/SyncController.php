@@ -8,9 +8,11 @@ use App\Core\Config;
 use App\Core\Controller;
 use App\Core\Request;
 use App\Models\Lesson;
+use App\Models\LessonChunk;
 use App\Services\AiConfig;
 use App\Services\Ffmpeg;
 use App\Services\LessonProcessor;
+use App\Services\Ollama;
 use App\Services\ProcessRunner;
 use App\Services\Whisper;
 
@@ -34,6 +36,8 @@ final class SyncController extends Controller
             'config'        => AiConfig::load(),
             'whisperModels' => Config::WHISPER_MODELS,
             'logs'          => ProcessRunner::recentLogs(8),
+            'chunkStats'    => (new LessonChunk())->stats(),
+            'ollama'        => Ollama::diagnostics(),
             'prerequisites' => [
                 'ffmpeg'       => Ffmpeg::binary(),
                 'whisper'      => Whisper::activeBinary(),
@@ -73,6 +77,18 @@ final class SyncController extends Controller
     {
         (new LessonProcessor())->reEnrich($params['id']);
         $this->redirect('/sync?status=re_enrich');
+    }
+
+    public function indexLessons(array $params = []): void
+    {
+        (new LessonProcessor())->indexAll();
+        $this->redirect('/sync?status=indexing');
+    }
+
+    public function retitleLessons(array $params = []): void
+    {
+        (new LessonProcessor())->retitleAll();
+        $this->redirect('/sync?status=retitling');
     }
 
     public function live(array $params = []): void
@@ -151,6 +167,8 @@ final class SyncController extends Controller
             'processing'          => 'Procesando los videos pendientes en segundo plano. Recarga la pagina en unos minutos.',
             'processing_one'      => 'Procesando el archivo en segundo plano.',
             're_enrich'           => 'Regenerando la explicacion y los ejercicios con IA.',
+            'indexing'            => 'Indexando las lecciones para el chat en segundo plano. Recarga en unos minutos.',
+            'retitling'           => 'Generando titulos tematicos con IA en segundo plano. Recarga en unos minutos.',
             'reset'               => 'Leccion reseteada exitosamente.',
             'php_missing'         => 'No se encontro el binario de PHP configurado (paths.php en ai_config.json).',
             'ffmpeg_missing'      => 'No se encontro ffmpeg. Configura la ruta en /settings o en FFMPEG_BIN.',
