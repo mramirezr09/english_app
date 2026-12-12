@@ -35,6 +35,22 @@ final class LessonProcessor
         );
     }
 
+    public function indexAll(): void
+    {
+        ProcessRunner::background(
+            [AiConfig::phpBinary(), Config::worker('index_lessons.php'), '--all'],
+            'index_lessons_all'
+        );
+    }
+
+    public function retitleAll(): void
+    {
+        ProcessRunner::background(
+            [AiConfig::phpBinary(), Config::worker('retitle_lessons.php'), '--all'],
+            'retitle_lessons_all'
+        );
+    }
+
     /**
      * Stream the live processing log as Server-Sent Events.
      *
