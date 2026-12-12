@@ -7,7 +7,7 @@ Language-lesson app for Spanish speakers: PHP 8.1+, SQLite, PHP-rendered views, 
 - From the repo root: `php -S localhost:8082 -t public public/index.php`. The `public/index.php` router argument is required for clean URLs and static assets.
 - `start_server.sh` is Linux/Bash only (`pkill`, `/tmp`); on Windows use the command above.
 - Fresh checkout: copy `.env.example` to `.env` and `config/ai_config.example.json` to `config/ai_config.json`, then run `php bin/setup.php`.
-- Existing DB / deploy: `php bin/migrate_exams.php`; legacy flat lessons: `php bin/migrate_levels.php 4A`. Scripts are idempotent.
+- Existing DB / deploy: `php bin/migrate_exams.php` and `php bin/migrate_chat.php`; legacy flat lessons: `php bin/migrate_levels.php 4A`. Scripts are idempotent.
 - Checks: `php -l <file>`; `php bin/doctor.php` (add `--ai` to call the model, `--json` for automation); `php bin/test_speech.php [clip]` for the voice pipeline.
 - No test suite: manually exercise `/`, `/sync`, `/settings` (Test AI / Test Whisper), and `/exams`; `/settings/doctor` returns JSON diagnostics.
 
@@ -30,6 +30,7 @@ Language-lesson app for Spanish speakers: PHP 8.1+, SQLite, PHP-rendered views, 
 
 - All AI calls go through `App\Services\OpenCode` / `AiService`, not ad-hoc `opencode` shell calls. It runs `opencode run --format json`, parses JSONL, and isolates HOME/XDG in `storage/runtime/opencode` (own service port, default `28994`).
 - The CLI has no `response_format`. Request JSON with `AiJson::schemaPrompt()`, decode with `AiJson::decode()`, normalize the payload, and retry with a fallback; model output is non-deterministic.
+- Chat global (`/chat`): hybrid retrieval FTS5 (`lesson_chunks_fts`) + Ollama embeddings (`Services/Retriever`, `Services/Ollama`); generation still goes through `AiService`. Indexing is incremental in `lesson_chunks` (`backend/workers/index_lessons.php`, auto-called by `Enricher`); thematic titles via `Titler` and `retitle_lessons.php`. Never index `exam_questions.answer`.
 - Whisper engine: `whisper.engine` = `auto|whisper_cpp|openai_whisper`. When `english_only` is true and the language is English, tiny/base/small/medium use `ggml-<model>.en.bin`; otherwise `ggml-<model>.bin`. Download with `php bin/download-whisper-model.php <model>`.
 - Batch transcription/enrichment/exam generation belongs in background workers launched by `LessonProcessor` / `ExamProcessor` via `ProcessRunner`. Logs and locks are `storage/tmp/<name>.{log,lock}` and surface in `/sync` and `/exams`; on Windows the PID is `0` and stale locks expire after ~5 minutes idle.
 - The `php -S` server is single-threaded: don't add heavy work to normal request handlers. `/sync/live` (SSE) and the interactive speech-practice endpoints are the deliberate in-process exceptions; they set their own time limits.
