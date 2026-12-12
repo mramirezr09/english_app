@@ -11,6 +11,7 @@ use App\Core\Model;
 use App\Core\Request;
 use App\Services\AiConfig;
 use App\Services\Ffmpeg;
+use App\Services\Ollama;
 use App\Services\OpenCode;
 use App\Services\Whisper;
 
@@ -39,6 +40,7 @@ final class SettingsController extends Controller
             'envPath'       => Env::path(),
             'envWritable'   => is_writable(dirname(Env::path())) || is_writable(Env::path()),
             'diagnostics'   => $this->diagnosticsData($cfg),
+            'ollama'        => Ollama::diagnostics(),
             'message'       => Request::query('status') === 'saved' ? 'Configuracion guardada.' : null,
             'error'         => match (Request::query('error')) {
                 'env'  => 'No se pudo escribir .env. Revisa los permisos del usuario del servidor.',
@@ -103,8 +105,18 @@ final class SettingsController extends Controller
         $cfg['exam']['passing_score'] = min(100, max(1, (int) Request::post('exam_passing_score', $cfg['exam']['passing_score'] ?? 80)));
         $cfg['exam']['questions'] = min(50, max(3, (int) Request::post('exam_questions', $cfg['exam']['questions'] ?? 12)));
 
+        $cfg['ollama']['url'] = trim((string) Request::post('ollama_url', $cfg['ollama']['url'] ?? ''));
+        if ($cfg['ollama']['url'] === '') {
+            $cfg['ollama']['url'] = 'http://127.0.0.1:11434';
+        }
+        $cfg['ollama']['embed_model'] = trim((string) Request::post('ollama_embed_model', $cfg['ollama']['embed_model'] ?? ''));
+        if ($cfg['ollama']['embed_model'] === '') {
+            $cfg['ollama']['embed_model'] = 'qwen3-embedding:0.6b';
+        }
+        $cfg['ollama']['timeout'] = min(600, max(10, (int) Request::post('ollama_timeout', $cfg['ollama']['timeout'] ?? 120)));
+
         // Drop cached binary/model info so the new settings apply immediately.
-        foreach (['binaries.json', 'opencode_caps.json', 'opencode_version.json', 'opencode_models.json'] as $cacheFile) {
+        foreach (['binaries.json', 'opencode_caps.json', 'opencode_version.json', 'opencode_models.json', 'ollama_status.json'] as $cacheFile) {
             @unlink(Config::tmpDir() . DIRECTORY_SEPARATOR . $cacheFile);
         }
 
@@ -147,6 +159,23 @@ final class SettingsController extends Controller
         $this->json(Whisper::test($model));
     }
 
+    public function testOllama(array $params = []): void
+    {
+        @set_time_limit(120);
+        $started = microtime(true);
+        $vectors = Ollama::embed('El present perfect se usa para experiencias de vida.', 60);
+        $dims = ($vectors !== null && isset($vectors[0]) && is_array($vectors[0])) ? count($vectors[0]) : 0;
+
+        $this->json([
+            'ok'      => $vectors !== null,
+            'url'     => Ollama::baseUrl(),
+            'model'   => Ollama::embedModel(),
+            'dims'    => $dims,
+            'seconds' => round(microtime(true) - $started, 2),
+            'error'   => $vectors === null ? Ollama::lastError() : null,
+        ]);
+    }
+
     public function doctor(array $params = []): void
     {
         $this->json($this->diagnosticsData(AiConfig::load()));
@@ -172,6 +201,20 @@ final class SettingsController extends Controller
             $dbInfo['error'] = $e->getMessage();
         }
 
+        try {
+            $chunks = $db->query(
+                'SELECT COUNT(*) AS c, SUM(CASE WHEN embedding IS NOT NULL THEN 1 ELSE 0 END) AS e
+                 FROM lesson_chunks'
+            )->fetch();
+            $dbInfo['chunks'] = (int) ($chunks['c'] ?? 0);
+            $dbInfo['embedded_chunks'] = (int) ($chunks['e'] ?? 0);
+            $dbInfo['chat_messages'] = (int) $db->query('SELECT COUNT(*) FROM chat_messages')->fetchColumn();
+        } catch (\Throwable $e) {
+            $dbInfo['chunks'] = 0;
+            $dbInfo['embedded_chunks'] = 0;
+            $dbInfo['chat_messages'] = 0;
+        }
+
         return [
             'php'      => [
                 'version'    => PHP_VERSION,
@@ -193,6 +236,7 @@ final class SettingsController extends Controller
                 'model'    => AiConfig::openCodeModel(),
             ],
             'opencode' => OpenCode::diagnostics(),
+            'ollama'   => Ollama::diagnostics(),
             'whisper'  => Whisper::diagnostics(),
             'ffmpeg'   => [
                 'binary'  => Ffmpeg::binary(),
