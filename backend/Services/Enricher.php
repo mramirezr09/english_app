@@ -68,6 +68,22 @@ final class Enricher
             . ($explanation !== null ? 'explicacion OK' : 'sin explicacion')
             . ', ' . count($exercises) . ' ejercicios.');
 
+        if (Titler::isGenericTitle($lesson)) {
+            $log('Generando titulo tematico...');
+            $title = (new Titler())->generate($transcription, $explanation, $log);
+            if ($title !== null) {
+                (new Lesson())->saveTitle($lessonId, $title);
+                $log('Titulo de la leccion: ' . $title);
+            }
+        }
+
+        $log('Indexando la leccion para el chat...');
+        try {
+            (new Indexer())->indexLesson($lessonId, false, true, $log);
+        } catch (\Throwable $e) {
+            $log('Aviso: no se pudo indexar la leccion (' . $e->getMessage() . ').');
+        }
+
         return true;
     }
 
