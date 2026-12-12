@@ -107,6 +107,10 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
   alt_answers, explanation, difficulty, source).
 - `exam_attempts`: intentos de examen (scope, scope_ref, status, total, score, passed,
   paper, details, started_at, finished_at).
+- `lesson_chunks`: fragmentos de transcripcion/explicacion para el chat, con `embedding`
+  (BLOB float32) y `content_hash` para reindexado incremental.
+- `lesson_chunks_fts`: tabla virtual FTS5 (contenido externo) para busqueda por palabras.
+- `chat_sessions` / `chat_messages`: historial del chat con el profesor (sources en JSON).
 
 ## Rutas
 
@@ -119,8 +123,11 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 | `POST /api/lessons/{id}/complete` | Marca la leccion como completada |
 | `POST /api/lessons/{id}/speech/evaluate` | Practica oral: recibe el audio del microfono (multipart), transcribe con Whisper y corrige con IA |
 | `POST /api/lessons/{id}/speech/question` | Genera la pregunta de conversacion segun la leccion y el historial |
-| `GET /lessons/{id}/reset` | Resetea transcripcion/explicacion/ejercicios |
+| `GET /lessons/{id}/reset` | Resetea transcripcion/explicacion/ejercicios (y sus fragmentos indexados) |
 | `POST /api/tutor` | Mensaje al tutor IA |
+| `GET /chat` | Chat global con el profesor (RAG sobre todas las lecciones) |
+| `POST /api/chat` | Pregunta al profesor; devuelve respuesta Markdown y lecciones fuente |
+| `POST /api/chat/session` | Crea una conversacion nueva |
 | `GET /exams` | Panel de examenes (banco, niveles, intentos) |
 | `GET /exams/new?scope=&ref=` | Arma y muestra un examen (scope: `lesson`, `level`, `mixed`) |
 | `GET /exams/generate?scope=&ref=` | Genera preguntas con IA en segundo plano |
@@ -130,11 +137,14 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 | `GET /sync/process` | Procesa los videos pendientes en segundo plano |
 | `GET /sync/process/{file}` | Procesa un archivo concreto |
 | `GET /sync/re-enrich/{id}` | Regenera explicacion y ejercicios |
+| `GET /sync/index` | Indexa las lecciones para el chat (fragmentos + embeddings) en segundo plano |
+| `GET /sync/retitle` | Genera titulos tematicos con IA para las lecciones |
 | `GET /sync/live?file=&whisper=` | Procesado en vivo (SSE, en proceso) |
 | `GET\|POST /settings` | Ajustes (listar, guardar) |
 | `GET /settings/models` | Lista de modelos de OpenCode (CLI) |
 | `GET /settings/test-ai` | Prueba del backend de IA |
 | `GET /settings/test-whisper?model=` | Prueba del motor Whisper activo con el ultimo audio |
+| `GET /settings/test-ollama` | Prueba de embeddings con Ollama (modelo, dimensiones y tiempo) |
 | `GET /settings/doctor` | Diagnostico en JSON |
 
 ## Flujo de uso
@@ -152,6 +162,8 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
    **HTTPS o localhost** (limitacion del navegador, no de la app).
 7. Para examenes: abrir `/exams`, generar el banco con IA (por leccion o todas) y rendir
    un examen por leccion, por nivel o mixto.
+8. Para el chat global: en `/sync`, pulsar **Indexar para el Chat** (indexa solo lo que
+   cambio) y abrir `/chat`. Cada leccion nueva se indexa automaticamente al enriquecerse.
 
 ## Configuracion
 
@@ -170,6 +182,10 @@ OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash
 # WHISPER_LANGUAGE=English
 # FFMPEG_BIN=/usr/bin/ffmpeg
 # WHISPER_MODELS_DIR=storage/models/whisper
+
+# Ollama (embeddings del chat); por defecto http://127.0.0.1:11434
+# OLLAMA_URL=http://127.0.0.1:11434
+# OLLAMA_EMBED_MODEL=qwen3-embedding:0.6b
 ```
 
 - Se edita desde `/settings` o directamente; la key se muestra enmascarada.
@@ -189,6 +205,9 @@ OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash
   `whisper.binary` (whisper.cpp), `whisper.openai_binary` (CLI de Python),
   `whisper.models_dir`, `whisper.ffmpeg`.
 - `exam.passing_score` (default 80) y `exam.questions` (default 12).
+- `ollama.url` (default `http://127.0.0.1:11434`), `ollama.embed_model`
+  (default `qwen3-embedding:0.6b`), `ollama.timeout` y `ollama.min_cosine`
+  (umbral de similitud; default 0.48).
 
 Los workers corren en segundo plano y dejan su salida en `storage/tmp/*.log`;
 `/exams` y `/sync` muestran el estado y el log de cada uno.
@@ -207,6 +226,45 @@ En `/settings` puedes ver el estado de ambos motores y forzar el que quieras.
 El comando de `openai-whisper` es el mismo que usaba el worker antiguo:
 `whisper <wav> --model <modelo> --language English --output_format txt`.
 
+### Chat con el profesor (RAG sobre las lecciones)
+
+El chat de `/chat` responde preguntas sobre **todas** las lecciones usando:
+
+1. **Recuperacion por palabras clave** con SQLite FTS5 (funciona sin dependencias).
+2. **Recuperacion semantica** con embeddings de [Ollama](https://ollama.com)
+   (permite preguntar en espanol sobre transcripciones en ingles).
+3. **Generacion** con OpenCode/AiService, con el catalogo de lecciones y los
+   fragmentos recuperados como contexto. Devuelve enlaces a las lecciones fuente.
+
+Instalacion del modelo de embeddings (una sola vez, ~639 MB):
+
+```bash
+ollama pull qwen3-embedding:0.6b   # recomendado: multilingue ES<->EN, 1024 dims
+# alternativa muy probada: ollama pull bge-m3 (1.2 GB, 1024 dims)
+```
+
+Indexado y titulos:
+
+```bash
+php bin/migrate_chat.php                       # crea las tablas del chat (idempotente)
+php backend/workers/index_lessons.php --all    # fragmenta y genera embeddings
+php backend/workers/index_lessons.php --all --force          # reindexa todo
+php backend/workers/index_lessons.php --lesson 12 [--force]  # una sola leccion
+php backend/workers/index_lessons.php --all --no-embeddings  # solo FTS5 (sin Ollama)
+php backend/workers/retitle_lessons.php --all  # titulos tematicos con IA
+```
+
+- El indexado es **incremental**: usa `content_hash` y reutiliza los embeddings de
+  los fragmentos que no cambiaron. Si cambia el modelo de embeddings, se regeneran.
+- El enriquecimiento (`Enricher`) genera tambien el **titulo tematico** y llama al
+  indexador al terminar, asi que las lecciones nuevas quedan listas para el chat.
+- El titulo se guarda en `lessons.title`; **no se renombran los archivos de video**
+  (la ruta sigue siendo la clave del streaming y del escaneo).
+- Si Ollama no responde, el chat sigue funcionando solo con FTS5 y lo indica en la
+  cabecera de `/chat`. El umbral semantico se puede ajustar con `ollama.min_cosine`.
+- En produccion con Ollama en el mismo servidor no hace falta configurar nada; en
+  desarrollo se puede apuntar `OLLAMA_URL` al servidor Ubuntu (solo en red privada).
+
 ## Diagnostico
 
 ```bash
@@ -217,8 +275,9 @@ php bin/test_speech.php   # pipeline de voz: ffmpeg + Whisper sobre un clip cort
 ```
 
 Comprueba PHP y extensiones, `.env`, key, modelo, binario/version de OpenCode,
-ffmpeg, ambos motores de Whisper y sus modelos, permisos de `storage/`,
-`paths.video_dir` y la integridad/conteos de SQLite.
+ffmpeg, ambos motores de Whisper y sus modelos, Ollama y el modelo de embeddings,
+permisos de `storage/`, `paths.video_dir` y la integridad/conteos de SQLite
+(incluidos fragmentos indexados y mensajes de chat).
 
 ## Instalacion y migraciones
 
@@ -226,9 +285,10 @@ ffmpeg, ambos motores de Whisper y sus modelos, permisos de `storage/`,
 php bin/setup.php                 # Instalacion nueva: crea la BD y todas las tablas
 php bin/migrate_levels.php 4A     # Migra filas antiguas planas a un nivel
 php bin/migrate_exams.php         # Base existente: agrega las tablas de examenes
+php bin/migrate_chat.php          # Base existente: chat + indice de lecciones
 ```
 
-Los tres scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
+Los cuatro scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
 
 > `data/lessons.db`, `config/ai_config.json` y `.env` son **locales de cada
 > entorno** y no se versionan. Hay plantillas en `config/ai_config.example.json`
@@ -263,16 +323,21 @@ Los tres scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
    `OPENCODE_API_KEY`. El perfil aislado se crea en `storage/runtime/opencode`
    (debe ser escribible por el usuario del servicio).
 
-3. **Permisos y binarios**
+3. **Permisos, binarios y Ollama**
 
    ```bash
    sudo chown -R www-data:www-data storage
    sudo -u www-data php bin/doctor.php
+
+   sudo -u www-data php bin/migrate_chat.php    # tablas del chat (idempotente)
+   ollama pull qwen3-embedding:0.6b             # modelo de embeddings del chat
    ```
 
    ffmpeg debe estar en el `PATH` (o configurar `WHISPER_BIN`/`FFMPEG_BIN`).
    whisper.cpp puede vivir en `/opt/whisper.cpp`; los modelos en
-   `storage/models/whisper`.
+   `storage/models/whisper`. Ollama debe escuchar en `127.0.0.1:11434` (el valor
+   por defecto); si la app corre en otro host, configura `OLLAMA_URL` y limita el
+   puerto a la red privada con ufw.
 
 4. **Arranque**
 
@@ -284,10 +349,11 @@ Los tres scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
 5. **Pruebas controladas** (en este orden)
 
    - Abrir `/` y una leccion existente: debe verse su contenido guardado.
-   - `/settings` → **Probar IA** (`READY`) y **Probar Whisper**.
+   - `/settings` → **Probar IA** (`READY`), **Probar Whisper** y **Probar Ollama**.
    - `Regenerar IA` en una leccion ya transcrita (no toca la transcripcion).
    - Procesar **un** video pendiente.
    - Generar **un** examen y rendirlo.
+   - **Indexar para el Chat** en `/sync`, abrir `/chat` y hacer una pregunta.
 
 ### Apache + HTTPS (practica oral)
 
