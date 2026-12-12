@@ -56,6 +56,12 @@ final class Lesson extends Model
         }
     }
 
+    public function saveTitle(int|string $id, string $title): void
+    {
+        $stmt = $this->db->prepare('UPDATE lessons SET title = ? WHERE id = ?');
+        $stmt->execute([$title, $id]);
+    }
+
     public function withTranscription(): array
     {
         return $this->db->query(
