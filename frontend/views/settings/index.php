@@ -26,6 +26,7 @@ $modelState = static function (bool $exists, bool $active): string {
     return $exists ? '&#9989;' : '&#9888;';
 };
 $opencode = $diagnostics['opencode'];
+$ollama = $diagnostics['ollama'];
 $whisper = $diagnostics['whisper'];
 $ffmpeg = $diagnostics['ffmpeg'];
 $db = $diagnostics['db'];
@@ -152,6 +153,31 @@ $storage = $diagnostics['storage'];
         <input type="number" name="exam_passing_score" class="form-control" min="1" max="100" value="<?php echo (int) ($cfg['exam']['passing_score'] ?? 80); ?>">
     </label>
 
+    <h3>Ollama (busqueda semantica del chat)</h3>
+    <p style="color:#666; margin-top:0; font-size:0.9em;">
+        Ollama se usa solo para generar los embeddings de las lecciones. La generacion de las
+        respuestas sigue usando OpenCode. Si Ollama no esta disponible, el chat funciona igual
+        con busqueda por palabras clave (FTS5).
+    </p>
+    <label class="field">URL de Ollama:
+        <input type="text" name="ollama_url" class="form-control"
+               value="<?php echo $h($cfg['ollama']['url'] ?? 'http://127.0.0.1:11434'); ?>"
+               placeholder="http://127.0.0.1:11434">
+    </label>
+    <label class="field">Modelo de embeddings:
+        <input type="text" name="ollama_embed_model" class="form-control"
+               value="<?php echo $h($cfg['ollama']['embed_model'] ?? 'qwen3-embedding:0.6b'); ?>"
+               placeholder="qwen3-embedding:0.6b">
+    </label>
+    <p style="color:#666; margin-top:0; font-size:0.9em;">
+        Recomendado: <code>qwen3-embedding:0.6b</code> (multilingue espanol-ingles, 639 MB).
+        Alternativa: <code>bge-m3</code>.
+    </p>
+    <label class="field">Timeout de embeddings (s):
+        <input type="number" name="ollama_timeout" class="form-control" min="10" max="600"
+               value="<?php echo (int) ($cfg['ollama']['timeout'] ?? 120); ?>">
+    </label>
+
     <button type="submit" class="btn">Guardar</button>
 </form>
 
@@ -161,6 +187,7 @@ $storage = $diagnostics['storage'];
         <button class="btn" type="button" onclick="refreshModels()">Listar modelos OpenCode</button>
         <button class="btn" style="background:#8e44ad" type="button" onclick="testAi()">Probar IA</button>
         <button class="btn" style="background:#16a085" type="button" onclick="testWhisper()">Probar Whisper</button>
+        <button class="btn" style="background:#2980b9" type="button" onclick="testOllama()">Probar Ollama</button>
         <button class="btn" style="background:#34495e" type="button" onclick="runDoctor()">Diagnostico</button>
     </div>
     <pre id="result" style="background:#f4f4f4; padding:15px; border-radius:8px; white-space:pre-wrap; min-height:60px;">Sin resultados todavia.</pre>
@@ -183,9 +210,11 @@ $storage = $diagnostics['storage'];
                 <tr><th>openai-whisper</th><td><?php echo $optional($whisper['openai']['binary'] !== null, $whisper['engine'] === 'openai_whisper'); ?> <?php echo $h($whisper['openai']['binary'] ?? 'no encontrado'); ?><?php echo $whisper['engine'] === 'openai_whisper' ? '' : ' (opcional)'; ?></td></tr>
                 <tr><th>Modelo openai-whisper</th><td><?php echo $modelState((bool) $whisper['openai']['model_exists'], $whisper['engine'] === 'openai_whisper'); ?> <?php echo $h($whisper['openai']['model_file']); ?> <?php echo $whisper['openai']['model_exists'] ? '' : '(se descargara al usar)'; ?></td></tr>
                 <tr><th>ffmpeg</th><td><?php echo $ok($ffmpeg['binary'] !== null); ?> <?php echo $h($ffmpeg['binary'] ?? 'no encontrado'); ?></td></tr>
+                <tr><th>Ollama</th><td><?php echo $ok((bool) $ollama['ok']); ?> <?php echo $h($ollama['url']); ?> <?php echo $h($ollama['version'] ?? ($ollama['error'] ?? '')); ?></td></tr>
+                <tr><th>Modelo de embeddings</th><td><?php echo $ok((bool) $ollama['installed']); ?> <?php echo $h($ollama['model']); ?><?php echo $ollama['installed'] ? '' : ' (falta: ollama pull ' . $h($ollama['model']) . ')'; ?></td></tr>
                 <tr><th>Carpeta de videos</th><td><?php echo $ok((bool) $video['ok']); ?> <?php echo $h($video['dir']); ?></td></tr>
                 <tr><th>storage</th><td>tmp <?php echo $ok((bool) $storage['tmp']); ?> / runtime <?php echo $ok((bool) $storage['runtime']); ?> / modelos <?php echo $ok((bool) $storage['models']); ?></td></tr>
-                <tr><th>Base de datos</th><td><?php echo $ok(($db['integrity'] ?? '') === 'ok'); ?> <?php echo $h($db['path']); ?> / lecciones: <?php echo (int) ($db['lessons'] ?? 0); ?> / transcritas: <?php echo (int) ($db['transcribed'] ?? 0); ?> / preguntas: <?php echo (int) ($db['questions'] ?? 0); ?> / intentos: <?php echo (int) ($db['attempts'] ?? 0); ?> / schema: <?php echo (int) ($db['schema_version'] ?? 0); ?></td></tr>
+                <tr><th>Base de datos</th><td><?php echo $ok(($db['integrity'] ?? '') === 'ok'); ?> <?php echo $h($db['path']); ?> / lecciones: <?php echo (int) ($db['lessons'] ?? 0); ?> / transcritas: <?php echo (int) ($db['transcribed'] ?? 0); ?> / preguntas: <?php echo (int) ($db['questions'] ?? 0); ?> / intentos: <?php echo (int) ($db['attempts'] ?? 0); ?> / fragmentos: <?php echo (int) ($db['chunks'] ?? 0); ?> (<?php echo (int) ($db['embedded_chunks'] ?? 0); ?> con embeddings) / chat: <?php echo (int) ($db['chat_messages'] ?? 0); ?> mensajes / schema: <?php echo (int) ($db['schema_version'] ?? 0); ?></td></tr>
             </tbody>
         </table>
     </div>
