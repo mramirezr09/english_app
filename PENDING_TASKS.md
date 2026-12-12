@@ -66,6 +66,24 @@ Documentacion del proyecto en `README.md`. Aca se registra lo implementado y lo 
 - [x] Eliminado el backend Python/Ollama/OpenClaw del flujo principal: la IA es
       nativa y la transcripcion usa whisper.cpp; openai-whisper queda como
       fallback opcional configurable.
+- [x] Chat global `/chat` con un profesor IA que conoce todas las lecciones:
+      recuperacion hibrida (FTS5 + embeddings de Ollama), historial persistente en
+      SQLite (`chat_sessions`/`chat_messages`), citas con enlaces a las lecciones y
+      respuestas en Markdown.
+- [x] Indexador incremental de lecciones (`lesson_chunks` + `lesson_chunks_fts` +
+      embeddings): worker `index_lessons.php`, boton **Indexar para el Chat** en
+      `/sync` y auto-indexado al terminar el enriquecimiento.
+- [x] Titulos tematicos con IA (ej. "Regla_1" -> "Verbo to be: usos y forma negativa"):
+      se generan en el enriquecimiento y con el worker retroactivo
+      `retitle_lessons.php`; no se renombran los archivos de video.
+- [x] Cliente HTTP de Ollama para embeddings (`Services/Ollama`), configuracion en
+      `/settings`, `.env`, `ai_config.example.json` y `bin/doctor.php`; el chat cae a
+      FTS5 si Ollama no responde. Modelo recomendado: `qwen3-embedding:0.6b`.
+- [ ] En produccion: ejecutar `php bin/migrate_chat.php`, `ollama pull qwen3-embedding:0.6b`
+      e **Indexar para el Chat**; probar con las 79 lecciones reales y ajustar
+      `ollama.min_cosine` si hace falta.
+- [ ] Opcional: streaming SSE de las respuestas del chat (hoy responde en una sola pieza)
+      y resumenes cortos por leccion para el catalogo del profesor.
 
 ## Pendiente
 
