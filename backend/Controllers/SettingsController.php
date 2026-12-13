@@ -13,6 +13,7 @@ use App\Services\AiConfig;
 use App\Services\Ffmpeg;
 use App\Services\Ollama;
 use App\Services\OpenCode;
+use App\Services\Piper;
 use App\Services\Whisper;
 
 final class SettingsController extends Controller
@@ -41,6 +42,7 @@ final class SettingsController extends Controller
             'envWritable'   => is_writable(dirname(Env::path())) || is_writable(Env::path()),
             'diagnostics'   => $this->diagnosticsData($cfg),
             'ollama'        => Ollama::diagnostics(),
+            'piper'         => Piper::diagnostics(),
             'message'       => Request::query('status') === 'saved' ? 'Configuracion guardada.' : null,
             'error'         => match (Request::query('error')) {
                 'env'  => 'No se pudo escribir .env. Revisa los permisos del usuario del servidor.',
@@ -115,6 +117,16 @@ final class SettingsController extends Controller
         }
         $cfg['ollama']['timeout'] = min(600, max(10, (int) Request::post('ollama_timeout', $cfg['ollama']['timeout'] ?? 120)));
 
+        $ttsEngine = strtolower(trim((string) Request::post('tts_engine', $cfg['tts']['engine'] ?? 'auto')));
+        $cfg['tts']['engine'] = in_array($ttsEngine, ['auto', 'piper', 'browser'], true) ? $ttsEngine : 'auto';
+        $cfg['tts']['binary'] = trim((string) Request::post('tts_binary', $cfg['tts']['binary'] ?? ''));
+        $cfg['tts']['model'] = trim((string) Request::post('tts_model', $cfg['tts']['model'] ?? ''));
+        if ($cfg['tts']['model'] === '') {
+            $cfg['tts']['model'] = 'en_US-lessac-medium';
+        }
+        $cfg['tts']['models_dir'] = trim((string) Request::post('tts_models_dir', $cfg['tts']['models_dir'] ?? ''));
+        $cfg['tts']['length_scale'] = min(2.0, max(0.5, (float) Request::post('tts_length_scale', $cfg['tts']['length_scale'] ?? 1.15)));
+
         // Drop cached binary/model info so the new settings apply immediately.
         foreach (['binaries.json', 'opencode_caps.json', 'opencode_version.json', 'opencode_models.json', 'ollama_status.json'] as $cacheFile) {
             @unlink(Config::tmpDir() . DIRECTORY_SEPARATOR . $cacheFile);
@@ -173,6 +185,25 @@ final class SettingsController extends Controller
             'dims'    => $dims,
             'seconds' => round(microtime(true) - $started, 2),
             'error'   => $vectors === null ? Ollama::lastError() : null,
+        ]);
+    }
+
+    public function testTts(array $params = []): void
+    {
+        @set_time_limit(120);
+        $started = microtime(true);
+        $path = Piper::synthesize('Hello! This is your English teacher. Let us practice together.');
+        $bytes = $path !== null ? (int) (filesize($path) ?: 0) : 0;
+
+        $this->json([
+            'ok'           => $path !== null,
+            'engine'       => Piper::engine(),
+            'binary'       => Piper::binary(),
+            'model'        => Piper::modelName(),
+            'length_scale' => Piper::lengthScale(),
+            'bytes'        => $bytes,
+            'seconds'      => round(microtime(true) - $started, 2),
+            'error'        => $path === null ? Piper::lastError() : null,
         ]);
     }
 
@@ -237,6 +268,7 @@ final class SettingsController extends Controller
             ],
             'opencode' => OpenCode::diagnostics(),
             'ollama'   => Ollama::diagnostics(),
+            'piper'    => Piper::diagnostics(),
             'whisper'  => Whisper::diagnostics(),
             'ffmpeg'   => [
                 'binary'  => Ffmpeg::binary(),
