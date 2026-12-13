@@ -9,6 +9,7 @@ use App\Controllers\LessonController;
 use App\Controllers\SettingsController;
 use App\Controllers\SpeechController;
 use App\Controllers\SyncController;
+use App\Controllers\TtsController;
 use App\Controllers\TutorController;
 use App\Controllers\VideoController;
 use App\Core\Router;
@@ -31,6 +32,7 @@ return static function (Router $router): void {
     $router->post('/api/chat/session', [ChatController::class, 'newSession']);
     $router->post('/api/lessons/{id}/speech/evaluate', [SpeechController::class, 'evaluate']);
     $router->post('/api/lessons/{id}/speech/question', [SpeechController::class, 'question']);
+    $router->get('/api/tts', [TtsController::class, 'speak']);
 
     $router->get('/exams', [ExamController::class, 'index']);
     $router->get('/exams/new', [ExamController::class, 'take']);
@@ -53,5 +55,6 @@ return static function (Router $router): void {
     $router->get('/settings/test-ai', [SettingsController::class, 'testAi']);
     $router->get('/settings/test-whisper', [SettingsController::class, 'testWhisper']);
     $router->get('/settings/test-ollama', [SettingsController::class, 'testOllama']);
+    $router->get('/settings/test-tts', [SettingsController::class, 'testTts']);
     $router->get('/settings/doctor', [SettingsController::class, 'doctor']);
 };
