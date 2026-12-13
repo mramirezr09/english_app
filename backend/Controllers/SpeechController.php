@@ -39,7 +39,13 @@ final class SpeechController extends Controller
 
         $question = trim((string) Request::post('question', ''));
         $expected = trim((string) Request::post('expected', ''));
-        $mode = $expected !== '' ? 'exercise' : 'conversation';
+        $mode = strtolower(trim((string) Request::post('mode', '')));
+        if (!in_array($mode, ['exercise', 'conversation'], true)) {
+            $mode = $expected !== '' ? 'exercise' : 'conversation';
+        }
+        if ($mode === 'exercise' && $expected === '') {
+            $mode = 'conversation';
+        }
 
         $file = $_FILES['audio'] ?? null;
         if (!is_array($file)) {
@@ -129,7 +135,8 @@ final class SpeechController extends Controller
         }
 
         $heard = trim($detail['text']);
-        $alignment = $expected !== '' ? SpeechEvaluator::align($expected, $heard) : null;
+        $conversation = $mode === 'conversation';
+        $alignment = (!$conversation && $expected !== '') ? SpeechEvaluator::align($expected, $heard) : null;
 
         $result = SpeechEvaluator::evaluate(
             $question,
@@ -137,20 +144,20 @@ final class SpeechController extends Controller
             $heard,
             $alignment,
             $detail['duration'],
-            $mode === 'conversation',
+            $conversation,
             $lesson
         );
         $source = 'ai';
-        if ($result === null) {
+        if ($result === null && !$conversation) {
             $result = SpeechEvaluator::localResult($alignment, $expected, $heard);
             $source = 'local';
         }
         if ($result === null) {
-            // No expected answer (free conversation) and the AI is down.
+            // La conversacion libre necesita IA; sin ella no hay evaluacion posible.
             return [
                 'ok'    => false,
                 'code'  => 'ai_unavailable',
-                'error' => 'La IA no esta disponible para evaluar la respuesta libre. '
+                'error' => 'La IA no esta disponible para evaluar la respuesta. '
                     . 'Revisa la configuracion en /settings.',
                 'heard' => $heard,
             ];
@@ -160,11 +167,13 @@ final class SpeechController extends Controller
             'ok'           => true,
             'mode'         => $mode,
             'heard'        => $heard,
-            'score'        => $alignment['score'] ?? $result['score'],
-            'chips'        => $alignment['chips'] ?? [],
+            'score'        => $conversation ? null : ($alignment['score'] ?? $result['score']),
+            'level'        => $result['level'] ?? null,
+            'chips'        => $conversation ? [] : ($alignment['chips'] ?? []),
             'result'       => [
                 'ok'          => $result['ok'],
                 'score'       => $result['score'],
+                'level'       => $result['level'] ?? null,
                 'feedback_es' => $result['feedback_es'],
                 'corrected'   => $result['corrected'],
                 'issues'      => $result['issues'],
