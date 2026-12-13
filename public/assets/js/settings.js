@@ -58,6 +58,10 @@ function testOllama() {
     call('/settings/test-ollama');
 }
 
+function testTts() {
+    call('/settings/test-tts');
+}
+
 function runDoctor() {
     call('/settings/doctor');
 }
