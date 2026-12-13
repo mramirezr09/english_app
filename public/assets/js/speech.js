@@ -5,9 +5,12 @@
 
 const SpeechPractice = (function () {
     const MAX_SECONDS = 60;
-    let current = null;          // conversation: {question, model_answer}
-    const history = [];          // conversation: [{question, heard, score}]
+    let current = null;          // conversation: {question}
+    const history = [];          // conversation: [{question, heard, level}]
     const active = new Map();    // button -> {recorder, startedAt, timer}
+    let voices = [];
+    let currentAudio = null;
+    let piperAvailable = false;
 
     function lessonId() {
         const page = document.getElementById('lesson-page');
@@ -128,6 +131,83 @@ const SpeechPractice = (function () {
     }
 
     // ------------------------------------------------------------------ #
+    // Text to speech: Piper (server) with browser fallback
+    // ------------------------------------------------------------------ #
+
+    function refreshVoices() {
+        if (!window.speechSynthesis) return;
+        voices = window.speechSynthesis.getVoices() || [];
+    }
+
+    if (window.speechSynthesis) {
+        refreshVoices();
+        window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+    }
+
+    function voiceScore(voice) {
+        const name = String(voice.name || '').toLowerCase();
+        let score = 0;
+        if (/natural|neural|premium|enhanced/.test(name)) score += 5;
+        if (/google/.test(name)) score += 4;
+        if (/aria|jenny|guy|samantha|ava|allison|serena|daniel/.test(name)) score += 3;
+        if (/^en[-_]us/i.test(voice.lang)) score += 2;
+        if (voice.localService) score += 1;
+        if (/david|zira|mark|hazel/.test(name)) score -= 3;
+        return score;
+    }
+
+    function bestEnglishVoice() {
+        if (!voices.length) refreshVoices();
+        const english = voices.filter((v) => /^en([-_]|$)/i.test(String(v.lang || '')));
+        if (!english.length) return null;
+        return english.sort((a, b) => voiceScore(b) - voiceScore(a))[0];
+    }
+
+    function speakWithBrowser(text) {
+        if (!window.speechSynthesis || !text) return;
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'en-US';
+        utter.rate = 0.85;
+        const voice = bestEnglishVoice();
+        if (voice) utter.voice = voice;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utter);
+    }
+
+    function stopSpeaking() {
+        if (currentAudio) {
+            try { currentAudio.pause(); } catch (e) { /* noop */ }
+            currentAudio = null;
+        }
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+    }
+
+    function speak(text) {
+        const toggle = document.getElementById('speech-tts');
+        if (!text || (toggle && !toggle.checked)) return;
+
+        stopSpeaking();
+
+        if (!piperAvailable) {
+            speakWithBrowser(text);
+            return;
+        }
+
+        const audio = new Audio('/api/tts?text=' + encodeURIComponent(text));
+        currentAudio = audio;
+        audio.play().catch(() => {
+            // Piper no disponible o el navegador bloqueo el audio: usa la voz local.
+            if (currentAudio === audio) currentAudio = null;
+            piperAvailable = false;
+            speakWithBrowser(text);
+        });
+    }
+
+    function repeatQuestion() {
+        if (current && current.question) speak(current.question);
+    }
+
+    // ------------------------------------------------------------------ #
     // Rendering
     // ------------------------------------------------------------------ #
 
@@ -152,18 +232,27 @@ const SpeechPractice = (function () {
 
     function issuesHtml(issues) {
         if (!issues || !issues.length) return '';
+        const labels = {
+            pronunciation: 'pronunciacion', grammar: 'gramatica', syntax: 'sintaxis',
+            vocabulary: 'vocabulario', omission: 'palabra no entendida',
+            fluency: 'fluidez', other: 'detalle'
+        };
         const items = issues.map((i) => {
-            const label = {
-                pronunciation: 'pronunciacion', grammar: 'gramatica',
-                vocabulary: 'vocabulario', omission: 'palabra no entendida',
-                fluency: 'fluidez', other: 'detalle'
-            }[i.type] || i.type;
+            const label = labels[i.type] || i.type;
             return '<li><strong>' + escapeHtml(i.word) + '</strong> (' + escapeHtml(label) + '): '
                 + escapeHtml(i.problem_es)
                 + (i.tip_es ? '<br><em>' + escapeHtml(i.tip_es) + '</em>' : '')
                 + '</li>';
         });
         return '<ul class="speech-issues">' + items.join('') + '</ul>';
+    }
+
+    function levelHtml(level) {
+        const labels = { excellent: 'Muy bien', good: 'Bien', improve: 'A mejorar' };
+        if (!labels[level]) return '';
+        const cls = level === 'improve' ? 'error' : 'success';
+        const icon = level === 'improve' ? '&#128221;' : (level === 'excellent' ? '&#127881;' : '&#128077;');
+        return '<p class="' + cls + '">' + icon + ' ' + labels[level] + '</p>';
     }
 
     function resultHtml(data) {
@@ -177,13 +266,19 @@ const SpeechPractice = (function () {
         }
 
         const r = data.result || {};
-        const head = r.ok
-            ? '<p class="success">' + (data.score != null ? '&#9989; ' + data.score + '/100 ' : '') + '&#127881;</p>'
-            : '<p class="error">' + (data.score != null ? '&#9888;&#65039; ' + data.score + '/100' : '&#128266;') + '</p>';
+        const conversation = data.mode === 'conversation';
+        const level = data.level || r.level || null;
+
+        const head = conversation
+            ? levelHtml(level)
+            : (r.ok
+                ? '<p class="success">' + (data.score != null ? '&#9989; ' + data.score + '/100 ' : '') + '&#127881;</p>'
+                : '<p class="error">' + (data.score != null ? '&#9888;&#65039; ' + data.score + '/100' : '&#128266;') + '</p>');
 
         let corrected = '';
         if (r.corrected && r.corrected.toLowerCase() !== String(data.heard || '').toLowerCase()) {
-            corrected = '<p>Respuesta correcta: <strong>' + escapeHtml(r.corrected) + '</strong></p>';
+            const label = conversation ? 'Version corregida' : 'Respuesta correcta';
+            corrected = '<p>' + label + ': <strong>' + escapeHtml(r.corrected) + '</strong></p>';
         }
 
         const note = data.source === 'local'
@@ -191,24 +286,12 @@ const SpeechPractice = (function () {
             : '';
 
         return head
-            + chipsHtml(data.chips)
+            + (conversation ? '' : chipsHtml(data.chips))
             + '<p class="speech-heard">Se entendio: <em>' + escapeHtml(data.heard) + '</em></p>'
             + corrected
             + '<p class="speech-feedback">' + escapeHtml(r.feedback_es || '').replace(/\n/g, '<br>') + '</p>'
             + issuesHtml(r.issues)
             + note;
-    }
-
-    function speak(text) {
-        const toggle = document.getElementById('speech-tts');
-        if (!text || (toggle && !toggle.checked)) return;
-        try {
-            const utter = new SpeechSynthesisUtterance(text);
-            utter.lang = 'en-US';
-            utter.rate = 0.95;
-            window.speechSynthesis.cancel();
-            window.speechSynthesis.speak(utter);
-        } catch (e) { /* TTS optional */ }
     }
 
     // ------------------------------------------------------------------ #
@@ -229,6 +312,7 @@ const SpeechPractice = (function () {
             try {
                 const data = await sendSpeech(blob, ext, {
                     lesson_id: lessonId(),
+                    mode: 'exercise',
                     question: exercise.dataset.question || '',
                     expected: exercise.dataset.answer || ''
                 });
@@ -259,6 +343,11 @@ const SpeechPractice = (function () {
         if (el) el.textContent = text || '';
     }
 
+    function setRepeatVisible(visible) {
+        const button = document.getElementById('speaking-repeat');
+        if (button) button.style.display = visible ? 'inline-block' : 'none';
+    }
+
     async function startConversation() {
         const warning = document.getElementById('speech-warning');
         warning.style.display = 'none';
@@ -281,9 +370,10 @@ const SpeechPractice = (function () {
                 setStatus('');
                 return;
             }
-            current = { question: data.question, model_answer: data.model_answer };
-            addBubble('Teacher', '<span class="markdown">' + escapeHtml(current.question) + '</span>', true);
+            current = { question: data.question };
+            addBubble('Teacher', escapeHtml(current.question), true);
             speak(current.question);
+            setRepeatVisible(true);
             setStatus('Responde hablando...');
         } catch (e) {
             addBubble('Sistema', 'Error de conexion: ' + e.message);
@@ -304,8 +394,8 @@ const SpeechPractice = (function () {
             try {
                 const data = await sendSpeech(blob, ext, {
                     lesson_id: lessonId(),
-                    question: current.question,
-                    expected: current.model_answer || ''
+                    mode: 'conversation',
+                    question: current.question
                 });
                 addBubble('Tu', '&#127908; ' + escapeHtml(data.heard || '(no se entendio nada)'), true);
                 addBubble('Teacher', resultHtml(data), true);
@@ -313,12 +403,13 @@ const SpeechPractice = (function () {
                 history.push({
                     question: current.question,
                     heard: data.heard || '',
-                    score: data.score != null ? data.score : null
+                    level: data.level || null
                 });
 
                 if (data.ok && data.next) {
-                    current = data.next;
+                    current = { question: data.next.question };
                     speak(current.question);
+                    setRepeatVisible(true);
                     setStatus('Responde hablando...');
                 } else {
                     setStatus(data.ok ? 'Usa "Otra pregunta" para continuar.' : 'Corrige y vuelve a intentar esta pregunta.');
@@ -332,10 +423,14 @@ const SpeechPractice = (function () {
         });
     }
 
+    const page = document.getElementById('lesson-page');
+    piperAvailable = page ? page.dataset.ttsAvailable === '1' : false;
+
     return {
         exerciseMic: exerciseMic,
         startConversation: startConversation,
         skipQuestion: skipQuestion,
-        talkMic: talkMic
+        talkMic: talkMic,
+        repeatQuestion: repeatQuestion
     };
 })();
