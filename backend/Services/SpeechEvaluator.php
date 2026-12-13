@@ -21,6 +21,7 @@ final class SpeechEvaluator
         'properties' => [
             'ok'          => ['type' => 'boolean'],
             'score'       => ['type' => 'integer'],
+            'level'       => ['type' => 'string', 'enum' => ['excellent', 'good', 'improve']],
             'feedback_es' => ['type' => 'string'],
             'corrected'   => ['type' => 'string'],
             'issues'      => [
@@ -42,19 +43,18 @@ final class SpeechEvaluator
                     'question'     => ['type' => 'string'],
                     'model_answer' => ['type' => 'string'],
                 ],
-                'required' => ['question', 'model_answer'],
+                'required' => ['question'],
             ],
         ],
         'required' => ['ok', 'feedback_es'],
     ];
 
     private const QUESTION_SCHEMA = [
-        'type' => 'object',
+        'type'       => 'object',
         'properties' => [
-            'question'     => ['type' => 'string'],
-            'model_answer' => ['type' => 'string'],
+            'question' => ['type' => 'string'],
         ],
-        'required' => ['question', 'model_answer'],
+        'required'   => ['question'],
     ];
 
     // ------------------------------------------------------------------ #
@@ -184,10 +184,10 @@ final class SpeechEvaluator
     /**
      * Ask the AI to explain the result in Spanish and (optionally) generate the
      * next conversation question. Returns null when the AI is unavailable; the
-     * caller should fall back to localResult().
+     * caller should fall back to localResult() only for exercises.
      *
      * @param array{chips: list<array{expected:?string, heard:?string, status:string}>, score:?int, expected_count:int}|null $alignment
-     * @return array{ok:bool, score:?int, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
+     * @return array{ok:bool, score:?int, level:?string, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
      */
     public static function evaluate(
         string $question,
@@ -195,17 +195,23 @@ final class SpeechEvaluator
         string $heard,
         ?array $alignment,
         float $audioSeconds,
-        bool $withNext,
+        bool $conversation,
         array $lesson
     ): ?array {
         $prompt = "Eres un profesor de ingles para hispanohablantes y estas evaluando la RESPUESTA ORAL "
             . "de un estudiante. La transcripcion la hizo Whisper: una palabra mal pronunciada suele "
             . "aparecer como otra palabra parecida o simplemente falta.\n\n";
+        $prompt .= 'MODO: ' . ($conversation
+            ? "CONVERSACION LIBRE (no hay una respuesta unica)" : 'EJERCICIO CON RESPUESTA ESPERADA') . "\n";
         $prompt .= "PREGUNTA: " . ($question !== '' ? $question : '(respuesta libre)') . "\n";
-        $prompt .= "RESPUESTA ESPERADA: " . ($expected !== '' ? $expected : '(sin respuesta fija, evalua fluidez y correccion general)') . "\n";
+
+        if (!$conversation) {
+            $prompt .= "RESPUESTA ESPERADA: " . ($expected !== '' ? $expected : '(sin respuesta fija)') . "\n";
+        }
+
         $prompt .= "LO QUE SE ENTENDIO: " . ($heard !== '' ? $heard : '(nada: el audio estaba vacio o no se entendio ninguna palabra)') . "\n";
 
-        if ($alignment !== null && $alignment['expected_count'] > 0) {
+        if (!$conversation && $alignment !== null && $alignment['expected_count'] > 0) {
             $prompt .= "COMPARACION PALABRA POR PALABRA: " . self::describeChips($alignment['chips']) . "\n";
             $prompt .= "PUNTAJE DE SIMILITUD: " . (int) ($alignment['score'] ?? 0) . "/100\n";
         }
@@ -215,15 +221,26 @@ final class SpeechEvaluator
 
         $prompt .= "\nREGLAS:\n";
         $prompt .= "- Escribe TODA la explicacion en espanol (feedback_es): si estuvo bien, que errores tuvo y como corregirlos, tono alentador y breve.\n";
-        $prompt .= "- Si una palabra esperada se escucho como otra foneticamente parecida (ej. \"think\"->\"sink\", \"three\"->\"tree\"), tipo: pronunciation.\n";
-        $prompt .= "- Si faltan articulos/verbos o la gramatica no cierra, tipo: grammar. Si hay una palabra real pero incorrecta, tipo: vocabulary. Si Whisper no capto una palabra, tipo: omission.\n";
-        $prompt .= "- corrected: la respuesta correcta completa en ingles.\n";
+        $prompt .= "- No inventes errores ni palabras que el estudiante no dijo. Si no estas seguro de un problema de pronunciacion, no lo marques.\n";
+        $prompt .= "- corrected: " . ($conversation
+            ? "la version corregida de LO QUE DIJO EL ESTUDIANTE, conservando su idea. No la reemplaces por otra respuesta ni por una respuesta modelo."
+            : "la respuesta correcta completa en ingles.") . "\n";
         $prompt .= "- ok: true si la respuesta es comprensible y mayormente correcta.\n";
-        $prompt .= "- score: 0-100 segun exactitud fonetica+gramatical.\n";
-        if ($withNext) {
+
+        if ($conversation) {
+            $prompt .= "- No hay una respuesta correcta unica: evalua la frase del estudiante, no la compares con una respuesta modelo.\n";
+            $prompt .= "- level: \"excellent\", \"good\" o \"improve\" segun claridad, gramatica y relevancia para la pregunta. No incluyas score.\n";
+        } else {
+            $prompt .= "- score: 0-100 segun exactitud fonetica y gramatical.\n";
+        }
+
+        $prompt .= "- issues: tipo pronunciation, grammar, syntax, vocabulary, omission o fluency. "
+            . "Si una palabra se escucho como otra foneticamente parecida (ej. \"think\"->\"sink\", \"three\"->\"tree\"), tipo: pronunciation. "
+            . "Si faltan articulos/verbos, el orden de las palabras o la sintaxis no cierra, tipo: grammar o syntax. "
+            . "Si hay una palabra real pero incorrecta, tipo: vocabulary. Si Whisper no capto una palabra, tipo: omission.\n";
+        if ($conversation) {
             $prompt .= "- next: la PROXIMA pregunta de la conversacion en ingles, corta y sobre el tema de la leccion, "
-                . "ajustada a los errores que cometa el estudiante (si fallo pronunciation, otra pregunta con esas palabras). "
-                . "Incluye model_answer: una respuesta modelo esperada en ingles.\n";
+                . "ajustada a los errores del estudiante. Debe poder responderse usando la gramatica/vocabulario de la leccion.\n";
         } else {
             $prompt .= "- No incluyas la clave next.\n";
         }
@@ -239,7 +256,7 @@ final class SpeechEvaluator
         for ($attempt = 1; $attempt <= 2; $attempt++) {
             $raw = OpenCode::chat($prompt, ['json_mode' => true, 'timeout' => 120]);
             $decoded = AiJson::decode((string) $raw);
-            $result = self::normalizeEvaluation($decoded, $expected);
+            $result = self::normalizeEvaluation($decoded, $expected, $conversation);
             if ($result !== null) {
                 return $result;
             }
@@ -253,7 +270,7 @@ final class SpeechEvaluator
      * down (same spirit as the ExamGrader fallback).
      *
      * @param array{chips: list<array{expected:?string, heard:?string, status:string}>, score:?int, expected_count:int}|null $alignment
-     * @return array{ok:bool, score:?int, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
+     * @return array{ok:bool, score:?int, level:?string, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
      */
     public static function localResult(?array $alignment, string $expected, string $heard): ?array
     {
@@ -291,6 +308,7 @@ final class SpeechEvaluator
         return [
             'ok'          => $score >= 70,
             'score'       => $score,
+            'level'       => null,
             'feedback_es' => $feedback,
             'corrected'   => $expected,
             'issues'      => $issues,
@@ -300,16 +318,29 @@ final class SpeechEvaluator
 
     /**
      * @param mixed $decoded
-     * @return array{ok:bool, score:?int, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
+     * @return array{ok:bool, score:?int, level:?string, feedback_es:string, corrected:string, issues:list<array<string,string>>, next:?array{question:string, model_answer:string}}|null
      */
-    private static function normalizeEvaluation(mixed $decoded, string $expected): ?array
+    private static function normalizeEvaluation(mixed $decoded, string $expected, bool $conversation): ?array
     {
         if (!is_array($decoded) || trim((string) ($decoded['feedback_es'] ?? '')) === '') {
             return null;
         }
 
         $score = isset($decoded['score']) ? max(0, min(100, (int) $decoded['score'])) : null;
-        $ok = isset($decoded['ok']) ? (bool) $decoded['ok'] : ($score !== null && $score >= 70);
+        $rawLevel = strtolower(trim((string) ($decoded['level'] ?? '')));
+        $level = in_array($rawLevel, ['excellent', 'good', 'improve'], true) ? $rawLevel : null;
+
+        if ($conversation) {
+            // La conversacion no se califica contra una respuesta: indicador cualitativo.
+            if ($level === null) {
+                $level = !empty($decoded['ok']) ? 'good' : 'improve';
+            }
+            $ok = in_array($level, ['excellent', 'good'], true);
+            $score = null;
+        } else {
+            $ok = isset($decoded['ok']) ? (bool) $decoded['ok'] : ($score !== null && $score >= 70);
+            $level = null;
+        }
 
         $issues = [];
         foreach (is_array($decoded['issues'] ?? null) ? $decoded['issues'] : [] as $issue) {
@@ -318,7 +349,7 @@ final class SpeechEvaluator
             }
             $issues[] = [
                 'word'       => trim((string) $issue['word']),
-                'type'       => in_array((string) ($issue['type'] ?? ''), ['pronunciation', 'grammar', 'vocabulary', 'omission', 'fluency'], true)
+                'type'       => in_array((string) ($issue['type'] ?? ''), ['pronunciation', 'grammar', 'syntax', 'vocabulary', 'omission', 'fluency'], true)
                     ? (string) $issue['type']
                     : 'other',
                 'problem_es' => trim((string) ($issue['problem_es'] ?? '')),
@@ -327,7 +358,7 @@ final class SpeechEvaluator
         }
 
         $next = null;
-        if (is_array($decoded['next'] ?? null) && trim((string) ($decoded['next']['question'] ?? '')) !== '') {
+        if ($conversation && is_array($decoded['next'] ?? null) && trim((string) ($decoded['next']['question'] ?? '')) !== '') {
             $next = [
                 'question'     => trim((string) $decoded['next']['question']),
                 'model_answer' => trim((string) ($decoded['next']['model_answer'] ?? '')),
@@ -337,8 +368,9 @@ final class SpeechEvaluator
         return [
             'ok'          => $ok,
             'score'       => $score,
+            'level'       => $level,
             'feedback_es' => trim((string) $decoded['feedback_es']),
-            'corrected'   => trim((string) ($decoded['corrected'] ?? '')) ?: $expected,
+            'corrected'   => trim((string) ($decoded['corrected'] ?? '')) ?: ($conversation ? '' : $expected),
             'issues'      => $issues,
             'next'        => $next,
         ];
@@ -352,8 +384,8 @@ final class SpeechEvaluator
      * Generate the first question of an oral conversation about the lesson, or
      * a replacement one ("Otra pregunta").
      *
-     * @param array<int, array{question:string, heard:string, score:?int}> $history
-     * @return array{question:string, model_answer:string}|null
+     * @param array<int, array{question:string, heard:string, score?:?int, level?:?string}> $history
+     * @return array{question:string}|null
      */
     public static function generateQuestion(array $lesson, array $history): ?array
     {
@@ -361,22 +393,33 @@ final class SpeechEvaluator
         $transcription = str_limit(trim((string) ($lesson['transcription'] ?? '')) ?: 'No transcription available.', 4000);
         $explanation = str_limit(trim((string) ($lesson['explanation'] ?? '')), 3000);
 
-        $prompt = "You are an English conversation teacher for Spanish speakers. Make ONE short spoken "
-            . "question about this lesson so the student can answer out loud in 1-3 sentences. "
-            . "Prefer questions that practice the grammar/vocabulary of the lesson.\n\n";
+        $prompt = "You are an English conversation teacher for Spanish speakers.\n"
+            . "First, identify silently the TARGET GRAMMAR OR VOCABULARY of this lesson.\n"
+            . "Then write ONE short spoken question that forces the student to use that target structure "
+            . "in a personal answer of 1-3 sentences.\n\n"
+            . "RULES:\n"
+            . "- The question MUST be about the same topic as the lesson. Do not ask about topics that are not in the lesson.\n"
+            . "- Do not mention the lesson title, the rule number, or the transcription.\n"
+            . "- Prefer open wh- questions over yes/no questions.\n"
+            . "- Make it answerable out loud by a learner; keep it natural and short.\n"
+            . "- Examples: for a lesson about the verb \"to be\": \"Where are you from?\", "
+            . "\"How are you today?\", \"What is your best friend like?\". "
+            . "For present perfect experiences: \"Have you ever traveled abroad?\". "
+            . "For some/any: \"What do you usually buy at the supermarket?\".\n\n";
         $prompt .= "LESSON TITLE: $title\n\nTRANSCRIPTION:\n$transcription\n\nTEACHER'S EXPLANATION:\n$explanation\n\n";
 
         if ($history !== []) {
             $prompt .= "PREGUNTAS YA HECHAS EN ESTA SESION (no las repitas):\n";
             foreach (array_slice($history, -8) as $turn) {
+                $level = trim((string) ($turn['level'] ?? ''));
                 $score = isset($turn['score']) && $turn['score'] !== null ? ' (puntaje ' . (int) $turn['score'] . ')' : '';
-                $prompt .= '- ' . (string) ($turn['question'] ?? '') . $score . "\n";
+                $tag = $level !== '' ? ' [' . $level . ']' : $score;
+                $prompt .= '- ' . (string) ($turn['question'] ?? '') . $tag . "\n";
             }
             $prompt .= "\n";
         }
 
-        $prompt .= "Devuelve question (en ingles, apta para responderse de viva voz) y "
-            . "model_answer (respuesta modelo corta en ingles). "
+        $prompt .= "Return ONLY the question in English inside the JSON object. "
             . AiJson::schemaPrompt(self::QUESTION_SCHEMA);
 
         for ($attempt = 1; $attempt <= 2; $attempt++) {
@@ -384,8 +427,7 @@ final class SpeechEvaluator
             $decoded = AiJson::decode((string) $raw);
             if (is_array($decoded) && trim((string) ($decoded['question'] ?? '')) !== '') {
                 return [
-                    'question'     => trim((string) $decoded['question']),
-                    'model_answer' => trim((string) ($decoded['model_answer'] ?? '')),
+                    'question' => trim((string) $decoded['question']),
                 ];
             }
         }
