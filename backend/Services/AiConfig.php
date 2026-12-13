@@ -35,6 +35,13 @@ final class AiConfig
                 'timeout'     => 120,
                 'min_cosine'  => 0.48,
             ],
+            'tts' => [
+                'engine'       => 'auto',
+                'binary'       => '',
+                'model'        => 'en_US-lessac-medium',
+                'models_dir'   => '',
+                'length_scale' => 1.15,
+            ],
             'whisper' => [
                 'engine'        => 'auto',
                 'model'         => 'base',
