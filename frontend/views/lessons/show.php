@@ -3,7 +3,7 @@
 /** @var array $exercises */
 /** @var string $video_url */
 ?>
-<div id="lesson-page" data-lesson-id="<?php echo (int) $lesson['id']; ?>">
+<div id="lesson-page" data-lesson-id="<?php echo (int) $lesson['id']; ?>" data-tts-available="<?php echo $tts_available ? '1' : '0'; ?>">
     <a href="/" style="text-decoration: none; color: #3498db;">&larr; Volver al indice</a>
     <h1><?php echo htmlspecialchars($lesson['title']); ?></h1>
 
@@ -48,6 +48,11 @@
         <h2>&#127908; Practica Oral</h2>
         <p>La IA te hace preguntas sobre la leccion. Responde con el microfono y te dira
            que se entendio bien, que palabras corregir y como.</p>
+        <p style="color:#666; font-size:0.9em;">
+            En la conversacion no hay una respuesta unica: se corrige <strong>tu propia frase</strong>
+            (gramatica, sintaxis y vocabulario). En los ejercicios de abajo, el boton
+            <strong>Responder con voz</strong> si compara con la respuesta esperada y puntua la pronunciacion.
+        </p>
         <label style="display:flex; align-items:center; gap:6px; margin:6px 0;">
             <input type="checkbox" id="speech-tts" checked>
             <span>Leer las preguntas en voz alta</span>
@@ -56,6 +61,7 @@
         <div class="actions">
             <button class="btn" style="background:#e67e22" onclick="SpeechPractice.startConversation()">&#127908; Iniciar conversacion</button>
             <button class="btn" id="speaking-skip" style="background:#34495e; display:none" onclick="SpeechPractice.skipQuestion()">Otra pregunta</button>
+            <button class="btn" id="speaking-repeat" style="background:#2980b9; display:none" onclick="SpeechPractice.repeatQuestion()">&#128266; Repetir pregunta</button>
         </div>
         <div id="speaking-log" style="margin-top:15px; border:1px solid #ddd; padding:15px; border-radius:10px; background:#fefefe; max-height:420px; overflow-y:auto;" hidden></div>
         <div id="speaking-controls" style="display:none; align-items:center; gap:10px; margin-top:10px;">
