@@ -20,6 +20,7 @@ use App\Services\AiConfig;
 use App\Services\Ffmpeg;
 use App\Services\Ollama;
 use App\Services\OpenCode;
+use App\Services\Piper;
 use App\Services\Whisper;
 
 $options = $argv ?? [];
@@ -101,6 +102,20 @@ $check(
     $ollama['model'] . ((bool) $ollama['installed'] ? '' : ' / falta: ollama pull ' . $ollama['model'])
 );
 
+$piper = Piper::diagnostics();
+$check(
+    'Piper (TTS)',
+    (bool) $piper['available'],
+    $piper['binary'] ?? 'no encontrado (la practica oral usara la voz del navegador)'
+);
+$check(
+    'modelo de voz',
+    (bool) ($piper['model_exists'] && $piper['config_exists']),
+    $piper['model'] . ((bool) ($piper['model_exists'] && $piper['config_exists'])
+        ? ''
+        : ' / falta: php bin/download-piper-model.php ' . $piper['model_name'])
+);
+
 $check('storage/tmp', is_writable(Config::tmpDir()), Config::tmpDir() . (is_writable(Config::tmpDir()) ? ' escribible' : ' NO escribible'), true);
 $check('storage/runtime', is_writable(Config::runtimeDir()), Config::runtimeDir() . (is_writable(Config::runtimeDir()) ? ' escribible' : ' NO escribible'), true);
 $check('storage/models', is_dir(Whisper::modelsDir()) || is_writable(dirname(Whisper::modelsDir())), Whisper::modelsDir());
@@ -164,6 +179,7 @@ if ($asJson) {
         'checks'   => $checks,
         'ai'       => $ai,
         'ollama'   => $ollama,
+        'piper'    => $piper,
         'db'       => $dbInfo,
         'env'      => ['path' => $envPath, 'model' => $model],
         'video_dir' => $videoDir,
