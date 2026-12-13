@@ -27,6 +27,7 @@ $modelState = static function (bool $exists, bool $active): string {
 };
 $opencode = $diagnostics['opencode'];
 $ollama = $diagnostics['ollama'];
+$piper = $diagnostics['piper'];
 $whisper = $diagnostics['whisper'];
 $ffmpeg = $diagnostics['ffmpeg'];
 $db = $diagnostics['db'];
@@ -145,6 +146,37 @@ $storage = $diagnostics['storage'];
                placeholder="<?php echo $h($whisper['models_dir']); ?>">
     </label>
 
+    <h3>Voz de las preguntas (Piper TTS)</h3>
+    <p style="color:#666; margin-top:0; font-size:0.9em;">
+        Piper es un TTS neuronal local. Si el binario o el modelo no estan instalados,
+        la practica oral usa la voz del navegador como respaldo. Descarga el modelo con
+        <code>php bin/download-piper-model.php</code>; el binario se explica en el README.
+    </p>
+    <label class="field">Motor:
+        <select name="tts_engine" class="form-control">
+            <?php $ttsEngine = $cfg['tts']['engine'] ?? 'auto'; ?>
+            <option value="auto" <?php echo $ttsEngine === 'auto' ? 'selected' : ''; ?>>auto (Piper si esta listo; si no, navegador)</option>
+            <option value="piper" <?php echo $ttsEngine === 'piper' ? 'selected' : ''; ?>>piper (voz neuronal local)</option>
+            <option value="browser" <?php echo $ttsEngine === 'browser' ? 'selected' : ''; ?>>navegador (speechSynthesis)</option>
+        </select>
+    </label>
+    <label class="field">Binario de piper (opcional, se autodetecta):
+        <input type="text" name="tts_binary" class="form-control" value="<?php echo $h($cfg['tts']['binary'] ?? ''); ?>"
+               placeholder="ej: /ruta/english_app/storage/bin/piper/piper">
+    </label>
+    <label class="field">Modelo (nombre o ruta del .onnx):
+        <input type="text" name="tts_model" class="form-control" value="<?php echo $h($cfg['tts']['model'] ?? 'en_US-lessac-medium'); ?>"
+               placeholder="en_US-lessac-medium">
+    </label>
+    <label class="field">Carpeta de modelos Piper:
+        <input type="text" name="tts_models_dir" class="form-control" value="<?php echo $h($cfg['tts']['models_dir'] ?? ''); ?>"
+               placeholder="<?php echo $h($piper['model']); ?>">
+    </label>
+    <label class="field">Velocidad (length_scale; mayor = mas lento):
+        <input type="number" name="tts_length_scale" class="form-control" step="0.05" min="0.5" max="2"
+               value="<?php echo $h(number_format((float) ($cfg['tts']['length_scale'] ?? 1.15), 2, '.', '')); ?>">
+    </label>
+
     <h3>Examenes</h3>
     <label class="field">Preguntas por examen:
         <input type="number" name="exam_questions" class="form-control" min="3" max="50" value="<?php echo (int) ($cfg['exam']['questions'] ?? 12); ?>">
@@ -188,6 +220,7 @@ $storage = $diagnostics['storage'];
         <button class="btn" style="background:#8e44ad" type="button" onclick="testAi()">Probar IA</button>
         <button class="btn" style="background:#16a085" type="button" onclick="testWhisper()">Probar Whisper</button>
         <button class="btn" style="background:#2980b9" type="button" onclick="testOllama()">Probar Ollama</button>
+        <button class="btn" style="background:#c0392b" type="button" onclick="testTts()">Probar Voz (Piper)</button>
         <button class="btn" style="background:#34495e" type="button" onclick="runDoctor()">Diagnostico</button>
     </div>
     <pre id="result" style="background:#f4f4f4; padding:15px; border-radius:8px; white-space:pre-wrap; min-height:60px;">Sin resultados todavia.</pre>
@@ -212,6 +245,8 @@ $storage = $diagnostics['storage'];
                 <tr><th>ffmpeg</th><td><?php echo $ok($ffmpeg['binary'] !== null); ?> <?php echo $h($ffmpeg['binary'] ?? 'no encontrado'); ?></td></tr>
                 <tr><th>Ollama</th><td><?php echo $ok((bool) $ollama['ok']); ?> <?php echo $h($ollama['url']); ?> <?php echo $h($ollama['version'] ?? ($ollama['error'] ?? '')); ?></td></tr>
                 <tr><th>Modelo de embeddings</th><td><?php echo $ok((bool) $ollama['installed']); ?> <?php echo $h($ollama['model']); ?><?php echo $ollama['installed'] ? '' : ' (falta: ollama pull ' . $h($ollama['model']) . ')'; ?></td></tr>
+                <tr><th>Piper (TTS)</th><td><?php echo $ok((bool) $piper['available']); ?> <?php echo $h($piper['binary'] ?? 'no encontrado'); ?> / motor: <?php echo $h($piper['engine']); ?></td></tr>
+                <tr><th>Modelo de voz</th><td><?php echo $ok((bool) ($piper['model_exists'] && $piper['config_exists'])); ?> <?php echo $h($piper['model']); ?></td></tr>
                 <tr><th>Carpeta de videos</th><td><?php echo $ok((bool) $video['ok']); ?> <?php echo $h($video['dir']); ?></td></tr>
                 <tr><th>storage</th><td>tmp <?php echo $ok((bool) $storage['tmp']); ?> / runtime <?php echo $ok((bool) $storage['runtime']); ?> / modelos <?php echo $ok((bool) $storage['models']); ?></td></tr>
                 <tr><th>Base de datos</th><td><?php echo $ok(($db['integrity'] ?? '') === 'ok'); ?> <?php echo $h($db['path']); ?> / lecciones: <?php echo (int) ($db['lessons'] ?? 0); ?> / transcritas: <?php echo (int) ($db['transcribed'] ?? 0); ?> / preguntas: <?php echo (int) ($db['questions'] ?? 0); ?> / intentos: <?php echo (int) ($db['attempts'] ?? 0); ?> / fragmentos: <?php echo (int) ($db['chunks'] ?? 0); ?> (<?php echo (int) ($db['embedded_chunks'] ?? 0); ?> con embeddings) / chat: <?php echo (int) ($db['chat_messages'] ?? 0); ?> mensajes / schema: <?php echo (int) ($db['schema_version'] ?? 0); ?></td></tr>
