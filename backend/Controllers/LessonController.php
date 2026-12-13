@@ -10,6 +10,7 @@ use App\Core\Response;
 use App\Models\Lesson;
 use App\Models\LessonChunk;
 use App\Services\Markdown;
+use App\Services\Piper;
 
 final class LessonController extends Controller
 {
@@ -28,6 +29,7 @@ final class LessonController extends Controller
             'exercises'      => $model->exercises($lesson),
             'explanation_html' => $lesson['explanation'] ? Markdown::render((string) $lesson['explanation']) : '',
             'video_url'      => $this->videoUrl((string) $lesson['file_name']),
+            'tts_available'  => Piper::available(),
         ]);
     }
 
