@@ -121,7 +121,8 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 | `GET /lessons/{id}` | Detalle de la leccion (video, transcripcion, explicacion, ejercicios, tutor) |
 | `GET /videos/{ruta}` | Streaming del video desde `paths.video_dir` (soporta HTTP Range) |
 | `POST /api/lessons/{id}/complete` | Marca la leccion como completada |
-| `POST /api/lessons/{id}/speech/evaluate` | Practica oral: recibe el audio del microfono (multipart), transcribe con Whisper y corrige con IA |
+| `POST /api/lessons/{id}/speech/evaluate` | Practica oral: recibe el audio (multipart), transcribe con Whisper y corrige con IA (conversacion o ejercicio) |
+| `GET /api/tts?text=` | Voz neuronal local (Piper) para leer las preguntas; 503 si no esta disponible |
 | `POST /api/lessons/{id}/speech/question` | Genera la pregunta de conversacion segun la leccion y el historial |
 | `GET /lessons/{id}/reset` | Resetea transcripcion/explicacion/ejercicios (y sus fragmentos indexados) |
 | `POST /api/tutor` | Mensaje al tutor IA |
@@ -145,6 +146,7 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 | `GET /settings/test-ai` | Prueba del backend de IA |
 | `GET /settings/test-whisper?model=` | Prueba del motor Whisper activo con el ultimo audio |
 | `GET /settings/test-ollama` | Prueba de embeddings con Ollama (modelo, dimensiones y tiempo) |
+| `GET /settings/test-tts` | Prueba de sintesis de voz con Piper |
 | `GET /settings/doctor` | Diagnostico en JSON |
 
 ## Flujo de uso
@@ -157,9 +159,13 @@ bin/download-whisper-model.php# Descarga modelos ggml desde HuggingFace
 5. Ver el resultado en `/lessons/{id}`: transcripcion, explicacion, ejercicios y tutor.
 6. Para practica oral: en la leccion, pulsar **Responder con voz** en un ejercicio o
    **Iniciar conversacion** en "Practica Oral". Habla, detiene la grabacion y la app
-   transcribe tu audio con Whisper, compara palabra por palabra con la respuesta
-   esperada y la IA te explica en espanol que corregir. Requiere microfono y
-   **HTTPS o localhost** (limitacion del navegador, no de la app).
+   transcribe tu audio con Whisper.
+   - En **conversacion** no hay respuesta unica: la IA corrige **tu propia frase**
+     (gramatica, sintaxis, vocabulario y pronunciacion probable) y da un indicador
+     cualitativo (Muy bien / Bien / A mejorar), sin compararte con otra respuesta.
+   - En los **ejercicios** si hay respuesta esperada: se alinea palabra por palabra y
+     se puntua la pronunciacion de 0 a 100.
+   Requiere microfono y **HTTPS o localhost** (limitacion del navegador, no de la app).
 7. Para examenes: abrir `/exams`, generar el banco con IA (por leccion o todas) y rendir
    un examen por leccion, por nivel o mixto.
 8. Para el chat global: en `/sync`, pulsar **Indexar para el Chat** (indexa solo lo que
@@ -186,6 +192,11 @@ OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash
 # Ollama (embeddings del chat); por defecto http://127.0.0.1:11434
 # OLLAMA_URL=http://127.0.0.1:11434
 # OLLAMA_EMBED_MODEL=qwen3-embedding:0.6b
+
+# Piper (voz neuronal local para la practica oral)
+# PIPER_BIN=storage/bin/piper/piper
+# PIPER_MODEL=en_US-lessac-medium
+# PIPER_LENGTH_SCALE=1.15
 ```
 
 - Se edita desde `/settings` o directamente; la key se muestra enmascarada.
@@ -208,6 +219,9 @@ OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash
 - `ollama.url` (default `http://127.0.0.1:11434`), `ollama.embed_model`
   (default `qwen3-embedding:0.6b`), `ollama.timeout` y `ollama.min_cosine`
   (umbral de similitud; default 0.48).
+- `tts.engine` (`auto`, `piper`, `browser`), `tts.binary`, `tts.model`
+  (default `en_US-lessac-medium`), `tts.models_dir` y `tts.length_scale`
+  (mayor = mas lento; default 1.15).
 
 Los workers corren en segundo plano y dejan su salida en `storage/tmp/*.log`;
 `/exams` y `/sync` muestran el estado y el log de cada uno.
@@ -265,6 +279,53 @@ php backend/workers/retitle_lessons.php --all  # titulos tematicos con IA
 - En produccion con Ollama en el mismo servidor no hace falta configurar nada; en
   desarrollo se puede apuntar `OLLAMA_URL` al servidor Ubuntu (solo en red privada).
 
+### Voz de las preguntas (Piper TTS)
+
+Las preguntas de la practica oral se leen con **Piper**, un TTS neuronal local
+(MIT, CPU). Si el binario o el modelo no estan instalados, la app usa la voz del
+navegador automaticamente. En navegadores que solo ven voces SAPI antiguas
+(por ejemplo Brave en Windows) Piper es la unica forma de evitar la voz robotica.
+
+Instalacion del binario (una vez):
+
+```bash
+# Linux x86_64
+mkdir -p storage/bin
+curl -L -o storage/bin/piper_linux_x86_64.tar.gz \
+  https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz
+tar -xzf storage/bin/piper_linux_x86_64.tar.gz -C storage/bin
+rm storage/bin/piper_linux_x86_64.tar.gz
+chmod +x storage/bin/piper/piper
+
+# Windows (PowerShell)
+# descargar piper_windows_amd64.zip del mismo release y extraerlo en storage/bin
+```
+
+Modelo de voz (recomendado `en_US-lessac-medium`, ~60 MB):
+
+```bash
+php bin/download-piper-model.php en_US-lessac-medium
+# otra voz, por ejemplo: php bin/download-piper-model.php en_US-amy-medium
+```
+
+Prueba manual:
+
+```bash
+echo "Hello, welcome to your English class." | \
+  storage/bin/piper/piper \
+  --model storage/models/piper/en_US-lessac-medium.onnx \
+  --output_file /tmp/piper.wav --length_scale 1.15
+```
+
+- `/api/tts?text=...` devuelve un WAV con cache en `storage/tmp/tts` (las frases
+  repetidas son instantaneas; las preguntas nuevas tardan ~1-2 s en CPU).
+- `/settings` permite cambiar motor (`auto|piper|browser`), binario, modelo y
+  velocidad (`length_scale`, mayor = mas lento), con boton **Probar Voz (Piper)**.
+- Si Piper falla, el frontend cae a `speechSynthesis` sin mostrar errores.
+- La conversacion no compara con una respuesta modelo: corrige la frase del
+  alumno y usa un indicador cualitativo. Los ejercicios conservan la alineacion
+  palabra por palabra y el puntaje 0-100.
+
 ## Diagnostico
 
 ```bash
@@ -276,8 +337,8 @@ php bin/test_speech.php   # pipeline de voz: ffmpeg + Whisper sobre un clip cort
 
 Comprueba PHP y extensiones, `.env`, key, modelo, binario/version de OpenCode,
 ffmpeg, ambos motores de Whisper y sus modelos, Ollama y el modelo de embeddings,
-permisos de `storage/`, `paths.video_dir` y la integridad/conteos de SQLite
-(incluidos fragmentos indexados y mensajes de chat).
+Piper y su modelo de voz, permisos de `storage/`, `paths.video_dir` y la
+integridad/conteos de SQLite (incluidos fragmentos indexados y mensajes de chat).
 
 ## Instalacion y migraciones
 
@@ -331,13 +392,17 @@ Los cuatro scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
 
    sudo -u www-data php bin/migrate_chat.php    # tablas del chat (idempotente)
    ollama pull qwen3-embedding:0.6b             # modelo de embeddings del chat
+
+   # Voz de la practica oral (opcional): binario + modelo de Piper
+   sudo -u www-data php bin/download-piper-model.php en_US-lessac-medium
    ```
 
    ffmpeg debe estar en el `PATH` (o configurar `WHISPER_BIN`/`FFMPEG_BIN`).
    whisper.cpp puede vivir en `/opt/whisper.cpp`; los modelos en
    `storage/models/whisper`. Ollama debe escuchar en `127.0.0.1:11434` (el valor
    por defecto); si la app corre en otro host, configura `OLLAMA_URL` y limita el
-   puerto a la red privada con ufw.
+   puerto a la red privada con ufw. Piper se instala en `storage/bin/piper/`
+   (ver seccion "Voz de las preguntas").
 
 4. **Arranque**
 
@@ -349,11 +414,13 @@ Los cuatro scripts son idempotentes (`CREATE TABLE/INDEX IF NOT EXISTS`).
 5. **Pruebas controladas** (en este orden)
 
    - Abrir `/` y una leccion existente: debe verse su contenido guardado.
-   - `/settings` → **Probar IA** (`READY`), **Probar Whisper** y **Probar Ollama**.
+   - `/settings` → **Probar IA** (`READY`), **Probar Whisper**, **Probar Ollama** y **Probar Voz (Piper)**.
    - `Regenerar IA` en una leccion ya transcrita (no toca la transcripcion).
    - Procesar **un** video pendiente.
    - Generar **un** examen y rendirlo.
    - **Indexar para el Chat** en `/sync`, abrir `/chat` y hacer una pregunta.
+   - Practica oral en Brave: una conversacion (debe corregir tu frase, sin respuesta
+     impuesta) y un ejercicio con voz (debe puntuar la pronunciacion).
 
 ### Apache + HTTPS (practica oral)
 
