@@ -79,17 +79,27 @@ Documentacion del proyecto en `README.md`. Aca se registra lo implementado y lo 
 - [x] Cliente HTTP de Ollama para embeddings (`Services/Ollama`), configuracion en
       `/settings`, `.env`, `ai_config.example.json` y `bin/doctor.php`; el chat cae a
       FTS5 si Ollama no responde. Modelo recomendado: `qwen3-embedding:0.6b`.
+- [x] Practica oral en modo conversacion sin respuesta impuesta: la IA corrige la
+      frase del alumno (gramatica, sintaxis, vocabulario, pronunciacion probable) con
+      indicador cualitativo (Muy bien / Bien / A mejorar); los ejercicios conservan
+      alineacion palabra por palabra y puntaje 0-100. Preguntas ancladas a la leccion.
+- [x] Voz neuronal local con Piper (`Services/Piper`, `/api/tts`) y fallback a la voz
+      del navegador: mas lenta y natural que las voces SAPI (importante en Brave),
+      con cache de audio, configuracion en `/settings`, `bin/doctor.php` y
+      `bin/download-piper-model.php`.
 - [ ] En produccion: ejecutar `php bin/migrate_chat.php`, `ollama pull qwen3-embedding:0.6b`
       e **Indexar para el Chat**; probar con las 79 lecciones reales y ajustar
       `ollama.min_cosine` si hace falta.
+- [ ] Instalar Piper en produccion (`storage/bin/piper/` + `download-piper-model.php`) y
+      probar la practica oral en Brave/Windows y en el celular; comparar la voz con el
+      fallback del navegador.
 - [ ] Opcional: streaming SSE de las respuestas del chat (hoy responde en una sola pieza)
       y resumenes cortos por leccion para el catalogo del profesor.
 
 ## Pendiente
 
-- [ ] Probar la practica oral en navegador real con microfono (Chrome/Edge en
-      localhost y Safari iOS via HTTPS): el pipeline server-side ya esta
-      validado con `bin/test_speech.php` y uploads simulados.
+- [ ] Probar la practica oral en navegador real con microfono (Brave/Chrome/Edge en
+      localhost, Safari iOS via HTTPS) y confirmar la voz de Piper en Brave.
 - [ ] Opcional: pronunciacion a nivel fonema (forzador de alineacion `-dtw` de
       whisper.cpp o modelo de scoring aparte). Hoy la senal fonetica es
       indirecta: palabra esperada vs. transcripcion de Whisper.
